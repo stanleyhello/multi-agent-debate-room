@@ -3,13 +3,15 @@ name: Deploy main
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: deploy-main
+  group: deploy-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -18,34 +20,45 @@ env:
   IMAGE_REPOSITORY: us-west1-docker.pkg.dev/project-ae205225-2ad4-4410-9fd/debate-images
 
 jobs:
-  readiness:
+  check:
     runs-on: ubuntu-latest
-    outputs:
-      frontend: ${{ steps.ready.outputs.frontend }}
-      api: ${{ steps.ready.outputs.api }}
-      worker: ${{ steps.ready.outputs.worker }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - id: ready
-        shell: bash
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build and browser-test frontend
+        working-directory: frontend
         run: |
-          set -euo pipefail
-          frontend=false
-          api=false
-          worker=false
-          if [[ -f frontend/package.json && -f frontend/package-lock.json ]]; then frontend=true; fi
-          if [[ -f backend/Dockerfile ]]; then api=true; fi
-          if [[ -f backend/Dockerfile.worker ]]; then worker=true; fi
-          printf 'frontend=%s\napi=%s\nworker=%s\n' "$frontend" "$api" "$worker" >> "$GITHUB_OUTPUT"
-          printf '### Deployment readiness\n\nFrontend: %s\n\nAPI: %s\n\nWorker: %s\n\nMissing components are skipped. No app is deployed until its build files exist.\n' "$frontend" "$api" "$worker" >> "$GITHUB_STEP_SUMMARY"
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+          npm test
+      - name: Test backend health and CORS
+        run: |
+          python3 -m venv /tmp/debate-tests
+          /tmp/debate-tests/bin/pip install -r backend/requirements-dev.txt
+          cd backend
+          /tmp/debate-tests/bin/python -m unittest -v
+      - name: Check both containers and worker exit
+        run: |
+          docker build -f backend/Dockerfile -t debate-api-test backend
+          docker build -f backend/Dockerfile.worker -t debate-worker-test backend
+          docker run --rm debate-worker-test
+          docker run -d --name api-test -e PORT=8090 -p 8090:8090 debate-api-test
+          trap 'docker rm -f api-test' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8090/health
 
-  frontend:
-    needs: readiness
-    if: needs.readiness.outputs.frontend == 'true' && github.ref == 'refs/heads/main'
+  deploy:
+    needs: check
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -58,44 +71,20 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: frontend/package-lock.json
-      - name: Install, check, and build frontend
-        working-directory: frontend
-        run: |
-          npm ci
-          npm run lint --if-present
-          npm run typecheck --if-present
-          npm run build
-          test -f dist/index.html
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           project_id: project-ae205225-2ad4-4410-9fd
           workload_identity_provider: projects/199020786503/locations/global/workloadIdentityPools/debate-github/providers/github
           service_account: debate-deployer@project-ae205225-2ad4-4410-9fd.iam.gserviceaccount.com
-      - name: Deploy static frontend
-        run: npx --yes firebase-tools@15.33.0 deploy --only hosting --project "$GCP_PROJECT_ID" --non-interactive
-
-  containers:
-    needs: readiness
-    if: (needs.readiness.outputs.api == 'true' || needs.readiness.outputs.worker == 'true') && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      id-token: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          project_id: project-ae205225-2ad4-4410-9fd
-          workload_identity_provider: projects/199020786503/locations/global/workloadIdentityPools/debate-github/providers/github
-          service_account: debate-deployer@project-ae205225-2ad4-4410-9fd.iam.gserviceaccount.com
+          create_credentials_file: true
+          cleanup_credentials: true
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Verify permissions before deployment
+        run: python3 scripts/check-deploy-permissions.py
       - name: Configure image upload
         run: gcloud auth configure-docker us-west1-docker.pkg.dev --quiet
-      - name: Build and deploy API
-        if: needs.readiness.outputs.api == 'true'
+      - name: Build and deploy public health API
+        id: api
         shell: bash
         run: |
           set -euo pipefail
@@ -103,9 +92,12 @@ jobs:
           docker build -f backend/Dockerfile -t "$image" backend
           docker push "$image"
           digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
-          gcloud run deploy debate-api --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-api@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=60 --quiet
-      - name: Build and deploy durable worker
-        if: needs.readiness.outputs.worker == 'true'
+          gcloud run deploy debate-api --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-api@$GCP_PROJECT_ID.iam.gserviceaccount.com" --no-invoker-iam-check --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=60 --quiet
+          api_url=$(gcloud run services describe debate-api --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format='value(status.url)')
+          test -n "$api_url"
+          echo "url=$api_url" >> "$GITHUB_OUTPUT"
+          curl --fail --retry 5 "$api_url/health"
+      - name: Build and deploy private test worker
         shell: bash
         run: |
           set -euo pipefail
@@ -113,4 +105,26 @@ jobs:
           docker build -f backend/Dockerfile.worker -t "$image" backend
           docker push "$image"
           digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
-          gcloud run jobs deploy debate-worker --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-worker@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --tasks=1 --parallelism=1 --max-retries=0 --task-timeout=1800 --quiet
+          gcloud run jobs deploy debate-worker --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-worker@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --tasks=1 --parallelism=1 --max-retries=0 --task-timeout=60 --quiet
+      - name: Build frontend with actual API URL
+        working-directory: frontend
+        env:
+          VITE_API_URL: ${{ steps.api.outputs.url }}
+        run: npm ci && npm run build
+      - name: Deploy static frontend
+        run: npx --yes firebase-tools@15.33.0 deploy --only hosting --project "$GCP_PROJECT_ID" --non-interactive
+      - name: Verify deployed frontend button and API
+        working-directory: frontend
+        env:
+          FRONTEND_URL: https://project-ae205225-2ad4-4410-9fd.web.app
+          API_URL: ${{ steps.api.outputs.url }}
+        run: |
+          npx playwright install --with-deps chromium
+          npm test
+      - name: Execute worker smoke test and wait for success
+        run: gcloud run jobs execute debate-worker --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --wait --quiet
+      - name: Record verified deployment
+        env:
+          API_URL: ${{ steps.api.outputs.url }}
+        run: |
+          printf '### Verified deployment\n\nFrontend: https://project-ae205225-2ad4-4410-9fd.web.app\n\nAPI: %s/health\n\nBrowser button test and worker execution passed.\n' "$API_URL" >> "$GITHUB_STEP_SUMMARY"
