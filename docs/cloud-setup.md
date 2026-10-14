@@ -31,18 +31,13 @@ No Google service-account JSON key or model API key is required in GitHub secret
 
 ## Automatic deployment workflow
 
-`.github/workflows/deploy.yml` runs on every push/merge into main and supports manual runs on main. It does not run deployments for feature branches or pull requests.
+`.github/workflows/deploy.yml` runs on every push/merge into main and supports manual runs on main. Pull requests run application and container checks without GCP credentials; deployments run only on main.
 
-Components are enabled by these repository conventions:
-- Frontend: `frontend/package.json` + `frontend/package-lock.json`; `npm run build` must produce `frontend/dist/index.html`. Optional lint/typecheck scripts run if defined.
-- API: `backend/Dockerfile`, built with `backend/` as its build context. The container must bind to Cloud Run's PORT on 0.0.0.0.
-- Worker: `backend/Dockerfile.worker`, built with `backend/` as its build context. Its entrypoint must perform bounded durable job processing and exit.
+The deployment-test implementation contains a React frontend under `frontend/`, a health-only FastAPI service under `backend/`, and a worker that logs one message and exits. See [deployment-test.md](deployment-test.md) for local checks, deployment verification, and the precise remaining administrator actions.
 
-Missing components are skipped with a readiness summary. The current repository has no application build files, so nothing is deployed yet. The workflow is installed, but deployment is **blocked pending the project roles below**.
+The workflow checks permissions before cloud mutations. It builds immutable container digests, deploys using the existing API and worker service accounts, and publishes only the health API with `--no-invoker-iam-check`. CORS allows only the two Firebase frontend domains. API service public-access configuration additionally requires `run.services.setIamPolicy`; the earlier Cloud Run Developer proposal alone is insufficient.
 
-API deployments use the debate-api service account, scale to zero, and are limited to one instance. New services remain private by default; this workflow does not grant public invocation or change IAM. Worker deployments update a Cloud Run Job with one task, zero platform retries, and a 30-minute timeout; the workflow does not execute the job or configure a scheduler. Containers use immutable image digests.
-
-Configure runtime database connectivity, application secrets, migrations, health checks, tests, and public API access with the actual application implementation. No provider secrets are injected by this workflow.
+The workflow reads the actual deployed API URL before building the frontend, verifies the deployed button in Chromium, and explicitly executes the private worker once with a 60-second timeout, one task, and zero retries. It creates no scheduler or database/model integration. Successful deployment is recorded only after browser verification and worker completion. Deployment remains blocked until the required permissions are supplied through the approved process.
 
 ## Remaining permission approval
 
