@@ -34,29 +34,17 @@ check(
     f"https://cloudresourcemanager.googleapis.com/v1/projects/{project}:testIamPermissions",
     ["serviceusage.services.use", "serviceusage.services.get", "resourcemanager.projects.get",
      "firebase.projects.get", "firebasehosting.sites.get", "firebasehosting.sites.update",
-     "apikeys.keys.list", "apikeys.keys.get", "run.operations.get"],
+     "apikeys.keys.list", "apikeys.keys.get"],
     project,
 )
 for kind, name, permissions in [
-    ("services", "debate-api", ["run.services.get", "run.services.update", "run.services.setIamPolicy"]),
-    ("jobs", "debate-worker", ["run.jobs.get", "run.jobs.update", "run.jobs.run", "run.executions.get", "run.executions.list"]),
+    ("services", "debate-api", ["run.services.get", "run.services.update", "run.operations.get"]),
+    ("jobs", "debate-worker", ["run.jobs.get", "run.jobs.update", "run.jobs.run", "run.executions.get", "run.executions.list", "run.operations.get"]),
 ]:
     resource_url = f"https://run.googleapis.com/v2/projects/{project}/locations/{region}/{kind}/{name}"
-    request = urllib.request.Request(resource_url, headers={"Authorization": f"Bearer {token}"})
-    try:
-        with urllib.request.urlopen(request, timeout=30):
-            pass
-    except urllib.error.HTTPError as error:
-        if error.code in (403, 404):
-            # No resource access yet: require initial deployment permissions at project scope.
-            check(
-                f"https://cloudresourcemanager.googleapis.com/v1/projects/{project}:testIamPermissions",
-                [f"run.{kind}.create", *permissions], name,
-            )
-        else:
-            raise
-    else:
-        check(resource_url + ":testIamPermissions", permissions, name)
+    # These resources already exist. Ongoing deploys require scoped update access,
+    # not project-wide resource creation or permission to change service IAM.
+    check(resource_url + ":testIamPermissions", permissions, name)
 check(
     f"https://artifactregistry.googleapis.com/v1/projects/{project}/locations/{region}/repositories/debate-images:testIamPermissions",
     ["artifactregistry.repositories.downloadArtifacts", "artifactregistry.repositories.uploadArtifacts"],

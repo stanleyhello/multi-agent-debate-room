@@ -45,6 +45,8 @@ jobs:
           /tmp/debate-tests/bin/pip install -r backend/requirements-dev.txt
           cd backend
           /tmp/debate-tests/bin/python -m unittest -v
+      - name: Test resource-scoped permission preflight
+        run: python3 -m unittest discover -s scripts -v
       - name: Check both containers and worker exit
         run: |
           docker build -f backend/Dockerfile -t debate-api-test backend
@@ -92,7 +94,8 @@ jobs:
           docker build -f backend/Dockerfile -t "$image" backend
           docker push "$image"
           digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
-          gcloud run deploy debate-api --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-api@$GCP_PROJECT_ID.iam.gserviceaccount.com" --no-invoker-iam-check --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=60 --quiet
+          # Preserve the existing public health API configuration; IAM changes are administrative setup.
+          gcloud run deploy debate-api --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-api@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=60 --quiet
           api_url=$(gcloud run services describe debate-api --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format='value(status.url)')
           test -n "$api_url"
           echo "url=$api_url" >> "$GITHUB_OUTPUT"

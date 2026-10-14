@@ -38,7 +38,7 @@ and temporary credentials to:
 1. Check deployment permissions without changing IAM.
 2. Push immutable container images to `debate-images` and deploy `debate-api` and
    `debate-worker` using their existing runtime service accounts.
-3. Make the health-only API public with `--no-invoker-iam-check`. CORS permits only
+3. Preserve the health-only API’s public setting established during bootstrap. CORS permits only
    `https://project-ae205225-2ad4-4410-9fd.web.app` and
    `https://project-ae205225-2ad4-4410-9fd.firebaseapp.com`.
 4. Read `debate-api`'s actual URL and build the frontend with `VITE_API_URL`.
@@ -54,40 +54,10 @@ Frontend target: https://project-ae205225-2ad4-4410-9fd.web.app
 
 The API URL comes from `gcloud run services describe debate-api`, never a guess.
 
-## Permission blocker and administrator action
+## Ongoing deployment access
 
-`docs/cloud-setup.md` records that automatic approval review rejected the previous
-project-wide deployment-role grants. This implementation does not reattempt them,
-create keys, or change federation restrictions.
+The first deployment passed on October 14, 2026 under explicitly approved temporary project roles expiring at 2:40 AM Pacific. [Actions attempt 2](https://github.com/stanleyhello/multi-agent-debate-room/actions/runs/38535096322/attempts/2) verified the live button and worker completion. The live frontend is https://project-ae205225-2ad4-4410-9fd.web.app and the health endpoint is https://debate-api-z5pkfxoita-uw.a.run.app/health.
 
-An authorized project administrator must review and supply the missing deployment
-access for `debate-deployer@project-ae205225-2ad4-4410-9fd.iam.gserviceaccount.com`:
+Permanent automatic deployment access is a separate permission approval, described in [ongoing-deployment-access.md](ongoing-deployment-access.md). Routine deployments update the existing Run resources and preserve API public access; they do not require project-wide Run creation or service IAM administration. The worker stays private.
 
-- Cloud Run deployment permissions, including `run.services.create`,
-  `run.services.get`, `run.services.update`, `run.jobs.create`, `run.jobs.get`,
-  `run.jobs.update`, and `run.operations.get`. Initial creation needs project scope;
-  after creation, prefer grants scoped to these two resources.
-- `run.services.setIamPolicy` on `debate-api` for the authorized public health API.
-  Cloud Run Developer alone does not provide this permission. An administrator can
-  configure public access themselves and adjust the deployment command/preflight
-  to preserve it, or provide this permission on the API service.
-- `run.jobs.run`, `run.executions.get`, and `run.executions.list` on the worker for
-  its explicit smoke execution and completion check.
-- Firebase Hosting Admin (`roles/firebasehosting.admin`), Service Usage Consumer
-  (`roles/serviceusage.serviceUsageConsumer`), and API Keys Viewer
-  (`roles/serviceusage.apiKeysViewer`) for Firebase CLI deployment. The workflow
-  does not print or commit API keys.
-
-Keep the existing Artifact Registry repository grants and runtime-service-account
-`iam.serviceAccounts.actAs` grants. Do not grant public access to the worker,
-Owner/Editor, model secrets, SQL access, or deployer IAM administration.
-
-The read-only preflight lists missing permissions in the failed workflow summary.
-It cannot run on this feature branch because the existing federation allows only
-main push/workflow_dispatch events. Merge after teammate review, then inspect that
-preflight; resolve administrator permissions through the approved process and
-rerun `Deploy main` on main. Do not bypass the previous rejection.
-
-References: [Cloud Run public access](https://docs.cloud.google.com/run/docs/authenticating/public),
-[Cloud Run permissions](https://docs.cloud.google.com/run/docs/reference/iam/permissions),
-[Firebase CLI role requirements](https://firebase.google.com/docs/projects/iam/roles-predefined-product).
+References: [Cloud Run IAM roles](https://docs.cloud.google.com/run/docs/reference/iam/roles), [Firebase CLI role requirements](https://firebase.google.com/docs/projects/iam/roles-predefined-product).
