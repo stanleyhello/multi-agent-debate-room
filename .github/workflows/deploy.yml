@@ -1,0 +1,116 @@
+name: Deploy main
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+env:
+  GCP_PROJECT_ID: project-ae205225-2ad4-4410-9fd
+  GCP_REGION: us-west1
+  IMAGE_REPOSITORY: us-west1-docker.pkg.dev/project-ae205225-2ad4-4410-9fd/debate-images
+
+jobs:
+  readiness:
+    runs-on: ubuntu-latest
+    outputs:
+      frontend: ${{ steps.ready.outputs.frontend }}
+      api: ${{ steps.ready.outputs.api }}
+      worker: ${{ steps.ready.outputs.worker }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - id: ready
+        shell: bash
+        run: |
+          set -euo pipefail
+          frontend=false
+          api=false
+          worker=false
+          if [[ -f frontend/package.json && -f frontend/package-lock.json ]]; then frontend=true; fi
+          if [[ -f backend/Dockerfile ]]; then api=true; fi
+          if [[ -f backend/Dockerfile.worker ]]; then worker=true; fi
+          printf 'frontend=%s\napi=%s\nworker=%s\n' "$frontend" "$api" "$worker" >> "$GITHUB_OUTPUT"
+          printf '### Deployment readiness\n\nFrontend: %s\n\nAPI: %s\n\nWorker: %s\n\nMissing components are skipped. No app is deployed until its build files exist.\n' "$frontend" "$api" "$worker" >> "$GITHUB_STEP_SUMMARY"
+
+  frontend:
+    needs: readiness
+    if: needs.readiness.outputs.frontend == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install, check, and build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint --if-present
+          npm run typecheck --if-present
+          npm run build
+          test -f dist/index.html
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: project-ae205225-2ad4-4410-9fd
+          workload_identity_provider: projects/199020786503/locations/global/workloadIdentityPools/debate-github/providers/github
+          service_account: debate-deployer@project-ae205225-2ad4-4410-9fd.iam.gserviceaccount.com
+      - name: Deploy static frontend
+        run: npx --yes firebase-tools@15.33.0 deploy --only hosting --project "$GCP_PROJECT_ID" --non-interactive
+
+  containers:
+    needs: readiness
+    if: (needs.readiness.outputs.api == 'true' || needs.readiness.outputs.worker == 'true') && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: project-ae205225-2ad4-4410-9fd
+          workload_identity_provider: projects/199020786503/locations/global/workloadIdentityPools/debate-github/providers/github
+          service_account: debate-deployer@project-ae205225-2ad4-4410-9fd.iam.gserviceaccount.com
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+      - name: Configure image upload
+        run: gcloud auth configure-docker us-west1-docker.pkg.dev --quiet
+      - name: Build and deploy API
+        if: needs.readiness.outputs.api == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$IMAGE_REPOSITORY/api:$GITHUB_SHA"
+          docker build -f backend/Dockerfile -t "$image" backend
+          docker push "$image"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
+          gcloud run deploy debate-api --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-api@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=60 --quiet
+      - name: Build and deploy durable worker
+        if: needs.readiness.outputs.worker == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          image="$IMAGE_REPOSITORY/worker:$GITHUB_SHA"
+          docker build -f backend/Dockerfile.worker -t "$image" backend
+          docker push "$image"
+          digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
+          gcloud run jobs deploy debate-worker --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-worker@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --tasks=1 --parallelism=1 --max-retries=0 --task-timeout=1800 --quiet
