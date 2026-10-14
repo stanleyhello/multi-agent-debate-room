@@ -21,13 +21,13 @@ Google verifies all of these token claims:
 
 Pull request events, other branches, other repositories, and other owners are rejected. Numeric IDs avoid name-reuse risks. Do not introduce a `pull_request_target` deployment trigger.
 
-## Current permissions
+## Deployment access
 
-The deployment identity currently has **Artifact Registry Reader and Writer on the debate-images repository only**, and **Service Account User on the debate-api and debate-worker service accounts only**. The federation binding permits this specific repository to impersonate that identity. It cannot currently deploy Cloud Run services or Firebase Hosting, read model secrets, change IAM, or administer Cloud SQL.
+The deployment identity has Artifact Registry Reader/Writer on `debate-images` and Service Account User on the two runtime accounts. GitHub authentication uses temporary Workload Identity Federation credentials restricted to this repository and main push/manual events. There are no service-account keys.
 
-The connection-check workflow authenticates and reads the image repository metadata. It creates no cloud resources and deploys no application. To rerun it: GitHub **Actions → Check GCP connection → Run workflow**, selecting **main**.
+The deployment test was verified on October 14, 2026: [workflow run, attempt 2](https://github.com/stanleyhello/multi-agent-debate-room/actions/runs/38535096322/attempts/2), live frontend/API button, and worker execution `debate-worker-xzzm2` with exit code 0. Bootstrap access used explicitly approved project roles with an expiry of `2026-10-14T09:40:00Z` (2:40 AM Pacific). That temporary grant does not enable deployments after its expiry.
 
-No Google service-account JSON key or model API key is required in GitHub secrets. The project, provider, and service-account identifiers are configuration rather than credentials. Temporary generated credential files are ignored and cleaned up by the authentication action.
+For ongoing automatic deployments, the explicitly approved permanent grants are Cloud Run Developer on `debate-api` and `debate-worker` individually, plus Firebase Hosting Admin, Service Usage Consumer, and API Keys Viewer on this project. GCP confirmed all five permanent grants on October 14, 2026. See [ongoing-deployment-access.md](ongoing-deployment-access.md) for exact scopes and commands. The resource and runtime account grants stay scoped; no permanent project-wide Cloud Run Admin/Developer is needed.
 
 ## Automatic deployment workflow
 
@@ -35,23 +35,13 @@ No Google service-account JSON key or model API key is required in GitHub secret
 
 The deployment-test implementation contains a React frontend under `frontend/`, a health-only FastAPI service under `backend/`, and a worker that logs one message and exits. See [deployment-test.md](deployment-test.md) for local checks, deployment verification, and the precise remaining administrator actions.
 
-The workflow checks permissions before cloud mutations. It builds immutable container digests, deploys using the existing API and worker service accounts, and publishes only the health API with `--no-invoker-iam-check`. CORS allows only the two Firebase frontend domains. API service public-access configuration additionally requires `run.services.setIamPolicy`; the earlier Cloud Run Developer proposal alone is insufficient.
+The workflow checks permissions before cloud mutations. It builds immutable container digests, deploys using the existing API and worker service accounts, and preserves the health API’s existing public-access configuration. CORS allows only the two Firebase frontend domains. The API was made public during approved bootstrap. Routine deployments omit public-access flags and do not need permission to change IAM.
 
-The workflow reads the actual deployed API URL before building the frontend, verifies the deployed button in Chromium, and explicitly executes the private worker once with a 60-second timeout, one task, and zero retries. It creates no scheduler or database/model integration. Successful deployment is recorded only after browser verification and worker completion. Deployment remains blocked until the required permissions are supplied through the approved process.
+The workflow reads the actual deployed API URL before building the frontend, verifies the deployed button in Chromium, and explicitly executes the private worker once with a 60-second timeout, one task, and zero retries. It creates no scheduler or database/model integration. Successful deployment is recorded only after browser verification and worker completion. Ongoing deployments after the bootstrap grant expires use these permanent grants and the reviewed workflow update in PR #60.
 
-## Remaining permission approval
+## Permission review
 
-Automatic approval review rejected project-wide deployment permissions even after the general deployment approval. The rejected grants were not applied. To create new Cloud Run services/jobs and deploy through the Firebase CLI, the proposed project roles for debate-deployer are:
-- Cloud Run Developer (roles/run.developer)
-- Firebase Hosting Admin (roles/firebasehosting.admin)
-- Service Usage Consumer (roles/serviceusage.serviceUsageConsumer)
-- API Keys Viewer (roles/serviceusage.apiKeysViewer), required by Firebase CLI
-
-These project roles can modify any Cloud Run/Hosting resources in this project and view its Google API keys. They do not grant Secret Manager access, billing administration, Cloud SQL administration, or IAM policy administration. Prefer resource-scoped Cloud Run grants after the initial services/jobs exist.
-
-## Deployment implementation
-
-After the application and container build exist, review narrowly scoped deployment permissions and add the actual deployment workflow. Resource-specific roles can be granted once services/jobs exist. Creating new Cloud Run resources can require project-level permissions; review that separately. Restrict permission to attach runtime identities to the specific API and worker service accounts. Do not grant Owner/Editor or provider-secret access to the deployer.
+Automatic approval review previously rejected permanent project-wide deployment grants while the repository connection was being set up. Those rejected grants were not applied. The revised ongoing setup uses existing-resource Cloud Run grants. Firebase’s documented Hosting/CLI roles remain project-scoped and were explicitly approved for that scope on October 14, 2026. No Owner/Editor, project IAM administration, model-secret access, SQL administration, or downloadable keys are requested.
 
 Model API setup is deferred. Keep provider keys in Secret Manager and out of frontend code, commits, and chat. GCP trial credits do not pay for direct OpenAI/Anthropic API usage.
 
