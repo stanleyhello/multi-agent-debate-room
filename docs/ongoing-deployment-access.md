@@ -6,7 +6,7 @@ short-lived Workload Identity Federation credentials. This is the recommended
 [pipeline authentication pattern](https://docs.cloud.google.com/iam/docs/best-practices-for-using-service-accounts-in-deployment-pipelines).
 No service-account key or widened GitHub federation trust is needed.
 
-## Proposed grants (pending explicit approval)
+## Permanent grants (approved and applied October 14, 2026)
 
 Principal: `debate-deployer@project-ae205225-2ad4-4410-9fd.iam.gserviceaccount.com`.
 
@@ -30,10 +30,11 @@ runtime identities. No additional runtime access to model secrets or SQL is part
 of this change. The worker is private, and the API's existing public health access
 is preserved without granting the deployer service IAM administration.
 
-## Exact administrator actions after approval
+## Applied administrator actions
 
-These are reviewable commands, not steps run by GitHub Actions. Do not execute
-until the permanent roles/scopes above are explicitly approved.
+The user explicitly approved these permanent roles/scopes, and GCP confirmed all
+five grants on October 14, 2026. These administrator commands document the setup;
+GitHub Actions does not run them.
 
 ```sh
 gcloud run services add-iam-policy-binding debate-api \
@@ -44,7 +45,7 @@ gcloud run services add-iam-policy-binding debate-api \
 gcloud run jobs add-iam-policy-binding debate-worker \
   --region=us-west1 --project=project-ae205225-2ad4-4410-9fd \
   --member=serviceAccount:debate-deployer@project-ae205225-2ad4-4410-9fd.iam.gserviceaccount.com \
-  --role=roles/run.developer --condition=None --quiet
+  --role=roles/run.developer --quiet
 
 for deployment_role in roles/firebasehosting.admin roles/serviceusage.serviceUsageConsumer roles/serviceusage.apiKeysViewer; do
   gcloud projects add-iam-policy-binding project-ae205225-2ad4-4410-9fd \

@@ -27,7 +27,7 @@ The deployment identity has Artifact Registry Reader/Writer on `debate-images` a
 
 The deployment test was verified on October 14, 2026: [workflow run, attempt 2](https://github.com/stanleyhello/multi-agent-debate-room/actions/runs/38535096322/attempts/2), live frontend/API button, and worker execution `debate-worker-xzzm2` with exit code 0. Bootstrap access used explicitly approved project roles with an expiry of `2026-10-14T09:40:00Z` (2:40 AM Pacific). That temporary grant does not enable deployments after its expiry.
 
-For ongoing automatic deployments, the proposed permanent grants are Cloud Run Developer on `debate-api` and `debate-worker` individually, plus Firebase Hosting Admin, Service Usage Consumer, and API Keys Viewer on this project. These grants are pending explicit permission approval. See [ongoing-deployment-access.md](ongoing-deployment-access.md) for exact scopes and commands. The resource and runtime account grants stay scoped; no permanent project-wide Cloud Run Admin/Developer is needed.
+For ongoing automatic deployments, the explicitly approved permanent grants are Cloud Run Developer on `debate-api` and `debate-worker` individually, plus Firebase Hosting Admin, Service Usage Consumer, and API Keys Viewer on this project. GCP confirmed all five permanent grants on October 14, 2026. See [ongoing-deployment-access.md](ongoing-deployment-access.md) for exact scopes and commands. The resource and runtime account grants stay scoped; no permanent project-wide Cloud Run Admin/Developer is needed.
 
 ## Automatic deployment workflow
 
@@ -37,11 +37,11 @@ The deployment-test implementation contains a React frontend under `frontend/`, 
 
 The workflow checks permissions before cloud mutations. It builds immutable container digests, deploys using the existing API and worker service accounts, and preserves the health API’s existing public-access configuration. CORS allows only the two Firebase frontend domains. The API was made public during approved bootstrap. Routine deployments omit public-access flags and do not need permission to change IAM.
 
-The workflow reads the actual deployed API URL before building the frontend, verifies the deployed button in Chromium, and explicitly executes the private worker once with a 60-second timeout, one task, and zero retries. It creates no scheduler or database/model integration. Successful deployment is recorded only after browser verification and worker completion. Ongoing deployments after the bootstrap grant expires require the proposed permanent grants and this workflow update.
+The workflow reads the actual deployed API URL before building the frontend, verifies the deployed button in Chromium, and explicitly executes the private worker once with a 60-second timeout, one task, and zero retries. It creates no scheduler or database/model integration. Successful deployment is recorded only after browser verification and worker completion. Ongoing deployments after the bootstrap grant expires use these permanent grants and the reviewed workflow update in PR #60.
 
 ## Permission review
 
-Automatic approval review previously rejected permanent project-wide deployment grants while the repository connection was being set up. Those rejected grants were not applied. The revised ongoing setup uses existing-resource Cloud Run grants. Firebase’s documented Hosting/CLI roles remain project-scoped and require explicit approval of that scope. No Owner/Editor, project IAM administration, model-secret access, SQL administration, or downloadable keys are requested.
+Automatic approval review previously rejected permanent project-wide deployment grants while the repository connection was being set up. Those rejected grants were not applied. The revised ongoing setup uses existing-resource Cloud Run grants. Firebase’s documented Hosting/CLI roles remain project-scoped and were explicitly approved for that scope on October 14, 2026. No Owner/Editor, project IAM administration, model-secret access, SQL administration, or downloadable keys are requested.
 
 Model API setup is deferred. Keep provider keys in Secret Manager and out of frontend code, commits, and chat. GCP trial credits do not pay for direct OpenAI/Anthropic API usage.
 

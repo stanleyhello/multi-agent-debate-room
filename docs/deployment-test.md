@@ -58,6 +58,6 @@ The API URL comes from `gcloud run services describe debate-api`, never a guess.
 
 The first deployment passed on October 14, 2026 under explicitly approved temporary project roles expiring at 2:40 AM Pacific. [Actions attempt 2](https://github.com/stanleyhello/multi-agent-debate-room/actions/runs/38535096322/attempts/2) verified the live button and worker completion. The live frontend is https://project-ae205225-2ad4-4410-9fd.web.app and the health endpoint is https://debate-api-z5pkfxoita-uw.a.run.app/health.
 
-Permanent automatic deployment access is a separate permission approval, described in [ongoing-deployment-access.md](ongoing-deployment-access.md). Routine deployments update the existing Run resources and preserve API public access; they do not require project-wide Run creation or service IAM administration. The worker stays private.
+Permanent automatic deployment access was explicitly approved and applied on October 14, 2026, as described in [ongoing-deployment-access.md](ongoing-deployment-access.md). Routine deployments update the existing Run resources and preserve API public access; they do not require project-wide Run creation or service IAM administration. The worker stays private.
 
 References: [Cloud Run IAM roles](https://docs.cloud.google.com/run/docs/reference/iam/roles), [Firebase CLI role requirements](https://firebase.google.com/docs/projects/iam/roles-predefined-product).
