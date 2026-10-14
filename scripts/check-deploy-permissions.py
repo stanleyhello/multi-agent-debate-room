@@ -23,7 +23,11 @@ def check(url, permissions, label):
         with urllib.request.urlopen(request, timeout=30) as response:
             granted = set(json.load(response).get("permissions", []))
     except urllib.error.HTTPError as error:
-        missing.append(f"{label}: permission check returned HTTP {error.code}")
+        try:
+            detail = json.load(error).get("error", {}).get("message", "")
+        except (ValueError, AttributeError):
+            detail = ""
+        missing.append(f"{label}: permission check returned HTTP {error.code}: {detail}")
         return
     for permission in permissions:
         if permission not in granted:
@@ -38,12 +42,14 @@ check(
     project,
 )
 for kind, name, permissions in [
-    ("services", "debate-api", ["run.services.get", "run.services.update", "run.operations.get"]),
-    ("jobs", "debate-worker", ["run.jobs.get", "run.jobs.update", "run.jobs.run", "run.executions.get", "run.executions.list", "run.operations.get"]),
+    ("services", "debate-api", ["run.services.get", "run.services.update"]),
+    ("jobs", "debate-worker", ["run.jobs.get", "run.jobs.update", "run.jobs.run", "run.executions.get", "run.executions.list"]),
 ]:
     resource_url = f"https://run.googleapis.com/v2/projects/{project}/locations/{region}/{kind}/{name}"
     # These resources already exist. Ongoing deploys require scoped update access,
     # not project-wide resource creation or permission to change service IAM.
+    # run.operations.get is invalid in service/job testIamPermissions requests;
+    # deployment and execution waits verify status access on their actual resources.
     check(resource_url + ":testIamPermissions", permissions, name)
 check(
     f"https://artifactregistry.googleapis.com/v1/projects/{project}/locations/{region}/repositories/debate-images:testIamPermissions",
