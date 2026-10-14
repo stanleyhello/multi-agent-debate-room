@@ -1,0 +1,17 @@
+{
+  "hosting": {
+    "site": "project-ae205225-2ad4-4410-9fd",
+    "public": "frontend/dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}
