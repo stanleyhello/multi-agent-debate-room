@@ -52,7 +52,7 @@ Automatic approval review rejected project-wide deployment permissions even afte
 - Service Usage Consumer (roles/serviceusage.serviceUsageConsumer)
 - API Keys Viewer (roles/serviceusage.apiKeysViewer), required by Firebase CLI
 
-These project roles can modify any Cloud Run/Hosting resources in this project and inspect its Google API-key metadata. They do not grant Secret Manager access, billing administration, Cloud SQL administration, or IAM policy administration. Prefer resource-scoped Cloud Run grants after the initial services/jobs exist.
+These project roles can modify any Cloud Run/Hosting resources in this project and view its Google API keys. They do not grant Secret Manager access, billing administration, Cloud SQL administration, or IAM policy administration. Prefer resource-scoped Cloud Run grants after the initial services/jobs exist.
 
 ## Deployment implementation
 
