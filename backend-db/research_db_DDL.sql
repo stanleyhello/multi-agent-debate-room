@@ -17,6 +17,8 @@
 -- ============================================================
 
 -- Fail safely if pgAdmin is connected to the wrong database.
+BEGIN;
+
 DO $verify_database$
 BEGIN
     IF current_database() <> 'research_db' THEN
@@ -26,8 +28,6 @@ BEGIN
     END IF;
 END;
 $verify_database$;
-
-BEGIN;
 
 -- All unqualified CREATE TABLE/INDEX references below resolve to public.
 SET LOCAL search_path TO public, pg_catalog;
@@ -45,6 +45,18 @@ DROP TABLE IF EXISTS public.agent;
 DROP TABLE IF EXISTS public.question;
 DROP TABLE IF EXISTS public.experiment;
 
+-- ============================================================
+-- FUNCTIONS & TRIGGERS
+-- ============================================================
+
+-- Function to automatically update timestamp columns
+CREATE OR REPLACE FUNCTION update_modified_column()
+RETURNS TRIGGER AS $$
+BEGIN
+    NEW.updated_at = NOW();
+    RETURN NEW;
+END;
+$$ language 'plpgsql';
 
 -- ============================================================
 -- TABLES 
