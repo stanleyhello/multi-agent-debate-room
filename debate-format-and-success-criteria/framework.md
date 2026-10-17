@@ -3,7 +3,6 @@
 ## <u>Overview</u>
 This document establishes the **formal research design, operational format, and success criteria** for our multi-AI agent debate room. By mapping the structured rigor of the **Orange County Debate League (OCDL) Modified Parliamentary Debate Format** onto automated large language model (LLM) agents, this framework provides a systematic environment to investigate complex AI reasoning dynamics and practical problem-solving applications.
 
----
 
 ## <u>Research Questions</u>
 The primary objective of this project is to explore how LLMs engage in structured dialectic reasoning and whether adversarial multi-agent debate improves automated problem-solving. We evaluate this through **four primary experimental variables**:
@@ -13,7 +12,6 @@ The primary objective of this project is to explore how LLMs engage in structure
 * **First-Mover Bias:** To what extent does the speaking order (**Proposition** going first vs. **Opposition** responding) introduce a first-mover bias in the final adjudication?
 * **Argument Block Length:** What effect does restricting or expanding an agent's token block size and speech length have on **argument quality, evidence density, and judge outcomes**?
 
----
 
 ## <u>Evaluation Areas</u>
 Beyond fundamental AI research, the debate framework is applied across **four distinct practical and ethical problem-solving domains**:
@@ -23,7 +21,6 @@ Beyond fundamental AI research, the debate framework is applied across **four di
 3. **Strategic Decision-Making:** Facilitating software architecture trade-off discussions, code design choices, or business strategy evaluations. Forcing agents into opposing roles reduces their tendency to uncritically agree with human prompts ("sycophancy"), surfacing blind spots and stress-testing decisions before implementation.
 4. **Moral & Ethical Policy Dilemmas:** Investigating value-laden, subjective topics that lack a single objective "correct" answer—such as whether healthcare should be free in the United States, privacy rights versus public security, or the ethical boundaries of AI automation. This domain tests whether multi-agent debate can unearth **nuanced ideological conflicts**, expose **hidden philosophical assumptions**, and help users navigate complex societal grey areas rather than defaulting to generic, fence-sitting AI summaries.
 
----
 
 ## <u>Debate Format</u>
 To maintain structural integrity, consistency, and rigorous argumentation, the multi-agent debate room automates the **Modified Parliamentary Debate Format** specified by the OCDL:
@@ -45,7 +42,6 @@ To maintain structural integrity, consistency, and rigorous argumentation, the m
 ### 3. Replacing Live Interjections
 * Because asynchronous LLM API calls generate complete text blocks rather than supporting live audio interruptions, traditional live mechanics (such as Points of Information or heckles) are operationalized as **structured sequential turn responses**. Agents are prompted to explicitly reference, quote, and dismantle specific claims from the opponent's immediate prior text block during their designated constructive or rebuttal turns.
 
----
 
 ## <u>Success Criteria and Evaluation</u>
 An impartial LLM Judge agent evaluates the debate independently based solely on in-round arguments, adhering to standard adjudication guidelines:
@@ -73,7 +69,6 @@ In traditional OCDL tournaments, individual speaker scores are assigned on a sca
 * **Evidence Grounding and Factual Defense (0–30 Points):** Evaluates how effectively an agent supports its claims with empirical reasoning or external data, and how well it defends those claims when attacked.
   * **Success Metric:** In fact-checking and forecasting tasks, success is measured by the agent's ability to successfully defend valid evidence against opponent refutations while conceding or pivoting away from claims proven false.
 
----
 
 ## <u>Ballots and Reason for Decision</u>
 Following each debate round, the LLM Judge must submit an official digital ballot containing:
