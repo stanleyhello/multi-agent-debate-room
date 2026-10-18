@@ -1,27 +1,64 @@
 import { test, expect } from '@playwright/test';
 
-test('frontend button connects to health endpoint', async ({ page }) => {
+test('app loads and backend health is reachable', async ({ page }) => {
   if (!process.env.FRONTEND_URL) {
-    await page.route('**/health', route => route.fulfill({
-      contentType: 'application/json', body: JSON.stringify({ status: 'ok' }),
-    }));
+    await page.route('**/health', route => route.fulfill({ json: { status: 'ok' } }));
   }
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Multi-Agent Debate Room — Deployment Test' })).toBeVisible();
-  const health = page.waitForResponse(response => response.url().endsWith('/health'));
-  await page.getByRole('button', { name: 'Test API connection' }).click();
-  const response = await health;
-  expect(response.status()).toBe(200);
-  expect(await response.json()).toEqual({ status: 'ok' });
-  if (process.env.API_URL) expect(response.url()).toBe(`${process.env.API_URL}/health`);
-  await expect(page.getByRole('status')).toHaveText('Success: API is healthy and connected.');
+  await expect(page.getByRole('heading', { name: 'Debate Room', exact: true })).toBeVisible();
+  const apiUrl = process.env.API_URL || 'http://127.0.0.1:8080';
+  const result = await page.evaluate(async url => {
+    const response = await fetch(`${url}/health`);
+    return { status: response.status, body: await response.json() };
+  }, apiUrl);
+  expect(result).toEqual({ status: 200, body: { status: 'ok' } });
 });
 
-test('API failure is visible and allows retry', async ({ page }) => {
-  test.skip(Boolean(process.env.FRONTEND_URL), 'Do not intercept the deployed verification.');
-  await page.route('**/health', route => route.fulfill({ status: 503, body: 'Unavailable' }));
+test('question and rounds produce a transcript and verdict', async ({ page }) => {
+  test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked debate only.');
+  await page.route('**/debate', async route => {
+    expect(route.request().postDataJSON()).toEqual({ question: 'Should transit be free?', rounds: 2 });
+    const messages = [];
+    for (let round = 1; round <= 2; round++) {
+      for (const speaker of ['Agent A', 'Agent B']) {
+        messages.push({ type: 'message', round, speaker, content: `${speaker} argument ${round}` });
+      }
+    }
+    messages.push({ type: 'message', speaker: 'Judge', content: 'Verdict: Tie\nBoth sides made useful points.' }, { type: 'done' });
+    await route.fulfill({ contentType: 'application/x-ndjson', body: messages.map(JSON.stringify).join('\n') + '\n' });
+  });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Test API connection' }).click();
-  await expect(page.getByRole('status')).toContainText('Connection failed: API returned HTTP 503');
-  await expect(page.getByRole('button')).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Start debate' })).toBeDisabled();
+  await page.getByLabel('Question or proposition').fill('Should transit be free?');
+  await page.getByLabel('Rounds').fill('2');
+  await page.getByRole('button', { name: 'Start debate' }).click();
+  await expect(page.getByRole('status')).toHaveText('Debate complete.');
+  await expect(page.locator('article')).toHaveCount(5);
+  await expect(page.getByText('Verdict: Tie', { exact: false })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start debate' })).toBeEnabled();
+});
+
+test('failed later turn preserves completed contributions', async ({ page }) => {
+  test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked debate only.');
+  await page.route('**/debate', route => route.fulfill({
+    contentType: 'application/x-ndjson',
+    body: JSON.stringify({ type: 'message', speaker: 'Agent A', round: 1, content: 'Completed argument.' }) + '\n'
+      + JSON.stringify({ type: 'error', message: 'OpenAI usage limit reached.' }) + '\n',
+  }));
+  await page.goto('/');
+  await page.getByLabel('Question or proposition').fill('Should transit be free?');
+  await page.getByRole('button', { name: 'Start debate' }).click();
+  await expect(page.getByRole('alert')).toHaveText('OpenAI usage limit reached.');
+  await expect(page.getByText('Completed argument.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start debate' })).toBeEnabled();
+});
+
+test('missing API key gives setup instructions', async ({ page }) => {
+  test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked debate only.');
+  await page.route('**/debate', route => route.fulfill({ status: 503,
+    json: { detail: 'Add your OpenAI API key to backend/.env, then restart the backend.' } }));
+  await page.goto('/');
+  await page.getByLabel('Question or proposition').fill('Should transit be free?');
+  await page.getByRole('button', { name: 'Start debate' }).click();
+  await expect(page.getByRole('alert')).toContainText('backend/.env');
 });
