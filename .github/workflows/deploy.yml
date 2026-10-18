@@ -47,6 +47,14 @@ jobs:
           /tmp/debate-tests/bin/python -m unittest -v
       - name: Test resource-scoped permission preflight
         run: python3 -m unittest discover -s scripts -v
+      - name: Test Debate Orchestrator without cloud credentials
+        working-directory: midtier/ms_debate_orch
+        run: |
+          python3 -m venv /tmp/orchestrator-tests
+          /tmp/orchestrator-tests/bin/pip install -r requirements-dev.txt
+          /tmp/orchestrator-tests/bin/python -m unittest discover -s . -p 'test_*.py' -v
+      - name: Build Debate Orchestrator container
+        run: docker build -t debate-orchestrator-test midtier/ms_debate_orch
       - name: Check both containers and worker exit
         run: |
           docker build -f backend/Dockerfile -t debate-api-test backend

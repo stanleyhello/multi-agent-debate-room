@@ -2,6 +2,12 @@
 
 Research platform and browser-based debate room for evaluating whether multi-agent LLM debate improves reasoning.
 
+## Debate Orchestrator microservice
+
+The initial [Debate Orchestrator](midtier/ms_debate_orch/README.md) provides
+FastAPI health and chat endpoints backed by Llama 3.3 MaaS through the Google
+Cloud AI Platform SDK. See its README for local setup, API usage, and tests.
+
 ## Project management
 
 Use the [GitHub Project](https://github.com/users/stanleyhello/projects/3) to claim and track work. It includes a Task Board and a Master Tasklist table. Issues have target week numbers and completion criteria. New repository issues are automatically added to the project.
