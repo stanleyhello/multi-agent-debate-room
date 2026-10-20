@@ -1,0 +1,124 @@
+1. experiment
+- experiment_id (PK)
+- name
+- description
+- research_question
+- configuration (JSONB)
+- variables (JSONB)
+- status
+- created_at
+- updated_at
+2. question
+- question_id (PK)
+- question_text
+- description
+- category
+- difficulty
+- evaluation_criteria (JSONB)
+- metadata (JSONB)
+- created_at
+3. agent
+- agent_id (PK)
+- name
+- provider
+- model
+- model_version
+- role
+- system_prompt
+- temperature
+- thinking_effort
+- max_tokens
+- search_enabled
+- model_parameters (JSONB)
+- tool_configuration (JSONB)
+- created_at
+4. debate_run
+- run_id (PK)
+- experiment_id (FK)
+- question_id (FK)
+- started_at
+- completed_at
+- random_seed
+- round_count
+- status
+- runtime_configuration (JSONB)
+- metadata (JSONB)
+- created_at
+5. debate_run_agent
+- run_agent_id (PK)
+- run_id (FK)
+- agent_id (FK)
+- participant_label
+- assigned_side
+- speaking_order
+- agent_configuration (JSONB)
+- created_at
+6. debate_message
+- message_id (PK)
+- run_id (FK)
+- run_agent_id (FK)
+- round_number
+- sequence_number
+- message_type
+- message_data (JSONB)
+- input_tokens
+- output_tokens
+- latency_ms
+- cost_usd
+- created_at
+7. judgment
+- judgment_id (PK)
+- run_id (FK)
+- judge_agent_id (FK)
+- judge_model
+- judge_prompt
+- winner_run_agent_id (FK)
+- confidence
+- reasoning
+- position_order
+- evaluation (JSONB)
+- judge_configuration (JSONB)
+- created_at
+8. run_analysis
+- analysis_id (PK)
+- run_id (FK)
+- analysis_version
+- accuracy
+- consensus_reached
+- time_to_consensus
+- answer_switch_rate
+- argument_similarity
+- novel_information_rate
+- total_input_tokens
+- total_output_tokens
+- total_latency_ms
+- total_cost_usd
+- metrics (JSONB)
+- analysis_details (JSONB)
+- created_at
+9. experiment_analysis
+- experiment_analysis_id (PK)
+- experiment_id (FK)
+- analysis_version
+- total_runs
+- judge_win_rate
+- position_consistency
+- run_to_run_consistency
+- consensus_rate
+- correct_to_incorrect_rate
+- incorrect_to_correct_rate
+- accuracy_per_dollar
+- accuracy_per_million_tokens
+- marginal_accuracy_improvement
+- aggregate_metrics (JSONB)
+- created_at
+10. ground_truth
+- ground_truth_id (PK)
+- question_id (FK)
+- correct_answer
+- source
+- scoring_method
+- reference_data (JSONB)
+- scoring_configuration (JSONB)
+- verified_at
+- created_at
