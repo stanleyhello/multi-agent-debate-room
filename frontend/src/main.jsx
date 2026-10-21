@@ -13,6 +13,8 @@ function App() {
   const [chatStatus, setChatStatus] = useState('idle');
   const [chatError, setChatError] = useState('');
 
+  const [dbResult, setDbResult] = useState('');
+
   async function testConnection() {
     setStatus('loading');
     setMessage('Connecting…');
@@ -65,6 +67,22 @@ function App() {
     }
   }
 
+  async function testDatabase() {
+    setDbResult('Running...');
+    try {
+      const res = await fetch(`${apiUrl}/test-db`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ payload: `Test at ${new Date().toLocaleTimeString()}` }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const rows = await res.json();
+      setDbResult('Success. Latest records:\n' + rows.toReversed().map(r => `Database Entry #${r.id} ${r.payload}`).join('\n'));
+    } catch (err) {
+      setDbResult(`Failed: ${err.message}`);
+    }
+  }  
+
   return <main>
     <h1>Multi-Agent Debate Room — Deployment Test</h1>
     <p>Test the connection from this frontend to the FastAPI service.</p>
@@ -102,6 +120,18 @@ function App() {
       </form>
       {chatError && <p role="alert" className="error">{chatError}</p>}
       {chatStatus === 'success' && <p role="status" className="success">Reply received from Llama.</p>}
+    </section>
+
+    <section className="db-section">
+      <h2>Database Connectivity Test</h2>
+      <p>Test the connection to the database. Click the button to enter a new test message in the database and get the 5 last messages stored in the database.</p>
+
+      <button onClick={testDatabase}>Run database test</button>
+
+      <pre>
+        {dbResult.length === 0 ? "Awaiting database test run..." : dbResult}
+      </pre>
+      
     </section>
   </main>;
 }
