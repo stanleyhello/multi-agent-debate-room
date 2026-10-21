@@ -2,6 +2,52 @@
 
 Research platform and browser-based debate room for evaluating whether multi-agent LLM debate improves reasoning.
 
+## Minimal local app
+
+The app now supports two opposing advocates and one judge using OpenAI's
+`gpt-6-luna`. Enter a question, choose 1–20 rounds, and watch each completed
+response appear. The judge runs after all debate turns. Each debater argument is
+requested to stay within 500 words through its prompt. Change `ARGUMENT_WORD_LIMIT`
+at the top of `backend/main.py` and restart the backend to adjust it. Responses
+are preserved in full, even if the model exceeds the requested length. The judge
+does not receive this word-limit instruction. OpenAI's context and quota limits still apply.
+Results stay in the current page and disappear when it reloads.
+
+1. Put your API key in `backend/.env` as `OPENAI_API_KEY=your_key`. A placeholder
+   file is provided locally; for a fresh checkout, copy `backend/.env.example`
+   to `backend/.env`. The real `.env` file is ignored by Git.
+2. Install backend dependencies and start the API from the repository root:
+
+   ```sh
+   python3 -m venv .venv
+   .venv/bin/python -m pip install -r backend/requirements.txt
+   .venv/bin/uvicorn main:app --app-dir backend --env-file backend/.env --host 127.0.0.1 --port 8080
+   ```
+
+3. In a second terminal, start the frontend from the repository root:
+
+   ```sh
+   npm ci --prefix frontend
+   npm run dev --prefix frontend
+   ```
+
+4. Open http://127.0.0.1:5173. Restart the backend after changing the key or model.
+
+The API retries rate-limited turns twice, preserving completed contributions on
+failure. It never runs the judge on an incomplete debate. Tests use simulated
+model replies and do not consume OpenAI quota:
+
+```sh
+.venv/bin/python -m pip install -r backend/requirements-dev.txt
+(cd backend && ../.venv/bin/python -m unittest -v)
+npm run build --prefix frontend
+npm test --prefix frontend
+```
+
+This version is intended for local use. Cloud deployment and configuring a cloud
+OpenAI secret are separate steps; the existing deployment workflow does not upload
+your local `.env` file.
+
 ## Project management
 
 Use the [GitHub Project](https://github.com/users/stanleyhello/projects/3) to claim and track work. It includes a Task Board and a Master Tasklist table. Issues have target week numbers and completion criteria. New repository issues are automatically added to the project.
