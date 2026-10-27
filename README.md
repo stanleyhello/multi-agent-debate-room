@@ -4,25 +4,48 @@ Research platform and browser-based debate room for evaluating whether multi-age
 
 ## Minimal local app
 
-The app now supports two opposing advocates and one judge using OpenAI's
-`gpt-6-luna`. Enter a question, choose 1–20 rounds, and watch each completed
-response appear. The judge runs after all debate turns. Each debater argument is
-requested to stay within 500 words through its prompt. Change `ARGUMENT_WORD_LIMIT`
-at the top of `backend/main.py` and restart the backend to adjust it. Responses
-are preserved in full, even if the model exceeds the requested length. The judge
-does not receive this word-limit instruction. OpenAI's context and quota limits still apply.
-Results stay in the current page and disappear when it reloads.
+The app supports two opposing advocates and one judge, with selectable models
+for each role. Enter a question, choose 1–20 rounds, and watch each completed
+response appear. Configure the first speaker, custom prompts, and argument word
+limit in the debate form. The judge runs after all debate turns. The word limit
+is a prompt instruction, not a hard cutoff: responses are preserved in full even
+if a model exceeds the requested length. The judge does not receive this
+word-limit instruction. Provider context and quota limits still apply.
+The original demo keeps results on its page; refreshing or leaving it resets
+them. The enhanced workflow retains its run across its three steps, but refreshing
+or leaving that workflow also resets it. Leaving either flow cancels its active
+browser request.
 
 1. Put your API key in `backend/.env` as `OPENAI_API_KEY=your_key`. A placeholder
    file is provided locally; for a fresh checkout, copy `backend/.env.example`
    to `backend/.env`. The real `.env` file is ignored by Git.
 2. Install backend dependencies and start the API from the repository root:
 
+   macOS / Linux:
+
    ```sh
    python3 -m venv .venv
    .venv/bin/python -m pip install -r backend/requirements.txt
    .venv/bin/uvicorn main:app --app-dir backend --env-file backend/.env --host 127.0.0.1 --port 8080
    ```
+
+   Windows (Git Bash or PowerShell):
+
+   ```sh
+   python -m venv .venv
+   ```
+
+   Activate with `source .venv/Scripts/activate` in Git Bash or
+   `.\.venv\Scripts\Activate.ps1` in PowerShell, then run:
+
+   ```sh
+   python -m pip install -r backend/requirements.txt
+   python -m uvicorn main:app --app-dir backend --env-file backend/.env --host 127.0.0.1 --port 8080
+   ```
+
+   If already inside `backend` with the environment activated, use
+   `python -m pip install -r requirements.txt` and
+   `python -m uvicorn main:app --env-file .env --host 127.0.0.1 --port 8080`.
 
 3. In a second terminal, start the frontend from the repository root:
 
@@ -31,7 +54,78 @@ Results stay in the current page and disappear when it reloads.
    npm run dev --prefix frontend
    ```
 
-4. Open http://127.0.0.1:5173. Restart the backend after changing the key or model.
+4. Open http://127.0.0.1:5173 and choose **Debate Room Demo**, or go directly to
+   http://127.0.0.1:5173/debate-room. Restart the backend after changing its environment settings.
+
+### Frontend SPA
+
+The Vite entry point is `frontend/src/main.tsx`, which mounts `App.tsx`.
+React Router renders the existing pages inside the shared navigation and
+footer. The working debate UI lives in
+`frontend/src/pages/DebateRoom-02-Eave.tsx`, at `/debate-room`.
+The application is English-only, with static page content in
+`frontend/src/content.json` and no translation framework or language selector.
+`/` displays Home; the other pages use `/about`, `/enhanced-debate/configuration`,
+`/debate-archive`, `/findings`, `/faq`, and `/contact`. Old `/en/...` and `/es/...` bookmarks
+redirect to the corresponding English route, preserving query strings and hashes.
+Old `/testimonials` links redirect to `/findings`.
+Old `/services` links redirect to `/enhanced-debate/configuration`.
+
+### Debate Archive
+
+The **Debate Archive** navigation link opens `/debate-archive`, implemented in
+`frontend/src/pages/DebateArchive.tsx`. This is a layout prototype with centered
+headings, a bordered instruction panel, and nine explicitly labeled sample
+name/date rows with cyan **Update** and **Delete** buttons. Both actions are
+disabled; Update is intended to rename a debate only when implemented.
+No archive storage or API is connected, and completed debates are not saved here.
+The sample rows are static content, not actual debate records.
+
+### Enhanced Debate Room
+
+The **Enhanced Debate Room** navigation link starts a three-page workflow:
+
+1. **Debate Configuration** (`/enhanced-debate/configuration`): set the same
+   question, models, rounds, word limit, speaker order, and prompts as the demo.
+   **Start Debate** sends one request to the existing `/debate` API and opens the room.
+2. **Debate Room** (`/enhanced-debate/room`): stream responses, retry status,
+   errors, and the judge verdict. Completed responses remain visible on failure.
+   **Analyze the Debate** becomes available only after completion with a verdict.
+3. **Debate Analysis** (`/enhanced-debate/analysis`): review the full transcript,
+   judge verdict, response count, whitespace-based word counts, and reported
+   token usage. This is a local summary, not a new AI call or a fact-check.
+   Missing usage is shown as unavailable, never assumed to be zero.
+
+State is kept in memory while this workflow is open. Moving between its steps
+does not restart the request; starting another debate replaces the previous run.
+Refreshing or navigating outside the workflow clears configuration and results.
+Direct room/analysis links without a run return to configuration, and analysis
+links before completion return to the room. No results are saved to Findings.
+The original `/debate-room` demo remains independent. Both flows share the form,
+streaming hook, model defaults, and transcript components.
+
+Findings presents placeholder research metrics, explicitly untested hypotheses,
+and the evidence needed before reporting conclusions. Its content lives under
+`findings` in `frontend/src/content.json`. No aggregate dataset is connected, and
+interactive debates do not update the page's metrics automatically.
+
+The debate page retains model selection, rounds, word limit, first speaker,
+custom prompts, streamed responses, provider badges, error reporting, and the
+judge verdict. Contact remains visible, but its form is explicitly disabled until
+Firebase is configured and submission is implemented.
+
+All page content shares the Debate Room's compact layout and muted palette
+through `frontend/src/style.css`, imported once by `main.tsx`. The `.app-page`
+wrapper scopes the shared typography, forms, buttons, badges, and panels.
+Informational pages use semantic HTML instead of Bootstrap page components;
+FAQ uses native expandable details. Navigation and the footer retain their
+existing Bootstrap styling. `main.tsx` imports Bootstrap's compiled CSS before
+`style.css`, which preserves the custom Bootstrap palette and global body font.
+No Sass compilation is required.
+
+Production hosting must rewrite frontend routes to `index.html` so direct links
+and refreshes work. The existing Firebase Hosting SPA rewrite supports this.
+`npm run build --prefix frontend` runs TypeScript checking before bundling.
 
 The API retries rate-limited turns twice, preserving completed contributions on
 failure. It never runs the judge on an incomplete debate. Tests use simulated
@@ -42,6 +136,14 @@ model replies and do not consume OpenAI quota:
 (cd backend && ../.venv/bin/python -m unittest -v)
 npm run build --prefix frontend
 npm test --prefix frontend
+```
+
+On Windows, with the virtual environment activated, run the Python checks from
+the repository root using:
+
+```sh
+python -m pip install -r backend/requirements-dev.txt
+python -m unittest discover -s backend -v
 ```
 
 This version is intended for local use. Cloud deployment and configuring a cloud

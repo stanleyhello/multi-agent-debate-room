@@ -1,0 +1,296 @@
+{
+  "site": {
+    "name": "Multi-Agent Debate Room",
+    "tagline": "Testing Arguing AI systems."
+  },
+  "nav": {
+    "home": "Home",
+    "debateRoom": "Debate Demo",
+    "enhancedDebate": "Enhanced Debate Room",
+    "debateArchive": "Debate Archive",
+    "findings": "Findings",
+    "faq": "FAQ",
+    "contact": "Contact",
+    "about": "About Us"
+  },
+  "debateArchive": {
+    "title": "Debate Archive",
+    "sectionTitle": "Sample Archived Debates",
+    "instructions": "Layout preview only. These sample names and dates do not represent saved debates. Update and Delete are disabled because archive storage is not connected. Update is intended to rename a debate only. Completed debates are not saved here.",
+    "updateLabel": "Update",
+    "deleteLabel": "Delete",
+    "samples": [
+      { "name": "Sample debate 01", "date": "2026-09-09" },
+      { "name": "Sample debate 02", "date": "2026-09-08" },
+      { "name": "Sample debate 03", "date": "2026-09-07" },
+      { "name": "Sample debate 04", "date": "2026-09-06" },
+      { "name": "Sample debate 05", "date": "2026-09-05" },
+      { "name": "Sample debate 06", "date": "2026-09-04" },
+      { "name": "Sample debate 07", "date": "2026-09-03" },
+      { "name": "Sample debate 08", "date": "2026-09-02" },
+      { "name": "Sample debate 09", "date": "2026-09-01" }
+    ]
+  },
+  "home": {
+    "heroTitle": "Multi-Agent Debate Room",
+    "heroSubtitle": "Testing Arguing AI systems.",
+    "heroPrimaryCta": "Enhanced Debate Room",
+    "heroSecondaryCta": "Contact Us",
+    "heroCardTitle": "Hero Image or Business Symbol Area",
+    "heroCardText": "Placeholder for hero image",
+    "overviewTitle": "What We Offer",
+    "overviewSubtitle": "Comprehensive solutions tailored to your needs",
+    "offers": [
+      {
+        "title": "Quality Services",
+        "text": "We deliver top-notch services that exceed expectations and drive results."
+      },
+      {
+        "title": "Expert Team",
+        "text": "Our experienced professionals are dedicated to your success."
+      },
+      {
+        "title": "Proven Results",
+        "text": "Track record of delivering measurable outcomes for our clients."
+      }
+    ],
+    "ctaTitle": "Ready to Get Started?",
+    "ctaSubtitle": "Let's work together to achieve your business goals.",
+    "ctaButton": "Get In Touch"
+  },
+  "about": {
+    "headerTitle": "About Us",
+    "headerSubtitle": "Learn more about our company, mission, and the team behind our success.",
+    "storyTitle": "Our Story",
+    "storyParagraph1": "Founded in 2010, our company has been dedicated to providing exceptional services to businesses of all sizes. What started as a small operation has grown into a trusted partner for hundreds of satisfied clients.",
+    "storyParagraph2": "Over the years, we've expanded our offerings, refined our processes, and built a team of experts committed to excellence. Our journey is marked by continuous innovation and a steadfast commitment to our clients' success.",
+    "photoTitle": "Company Photo",
+    "photoSubtitle": "Image placeholder",
+    "missionValuesTitle": "Our Mission & Values",
+    "missionTitle": "Mission",
+    "missionText": "To empower businesses with innovative solutions that drive growth, efficiency, and lasting success. We strive to be the trusted partner that helps our clients achieve their goals.",
+    "valuesTitle": "Values",
+    "valuesList": [
+      { "label": "Integrity", "text": "We operate with honesty and transparency" },
+      { "label": "Excellence", "text": "We pursue the highest standards" },
+      { "label": "Innovation", "text": "We embrace new ideas and technologies" },
+      { "label": "Collaboration", "text": "We work as partners with our clients" }
+    ],
+    "teamTitle": "Meet Our Team",
+    "teamSubtitle": "Our talented team of professionals dedicated to your success",
+    "team": [
+      {
+        "initials": "JD",
+        "name": "John Doe",
+        "role": "CEO & Founder",
+        "text": "With 20+ years of industry experience, John leads our vision and strategy."
+      },
+      {
+        "initials": "JS",
+        "name": "Jane Smith",
+        "role": "Chief Operations Officer",
+        "text": "Jane ensures operational excellence and client satisfaction across all projects."
+      },
+      {
+        "initials": "MB",
+        "name": "Mike Brown",
+        "role": "Head of Technology",
+        "text": "Mike drives innovation and oversees our technical solutions and development."
+      }
+    ]
+  },
+  "enhancedDebate": {
+    "configuration": {
+      "title": "Debate Configuration",
+      "description": "Choose a question, models, prompts, and debate settings. Start Debate opens the live room and sends one request to the existing debate API.",
+      "noticeTitle": "A three-step debate workflow",
+      "notice": "Configure the debate, watch the advocates and judge respond, then analyze the completed transcript. Starting another debate replaces the previous run. Refreshing or leaving this workflow resets its state and cancels any active browser request."
+    },
+    "room": {
+      "title": "Debate Room",
+      "description": "Watch each completed response arrive. Analysis becomes available after the debate finishes with a judge's verdict.",
+      "noVerdict": "The debate ended without a judge's verdict. Analysis is unavailable. Return to configuration to start a new debate."
+    },
+    "analysis": {
+      "title": "Debate Analysis",
+      "description": "A local summary of this completed debate, including all responses and the judge's verdict. No additional AI request is made.",
+      "tokenNote": "Missing usage is not treated as zero. Reported usage may exclude failed provider attempts.",
+      "limitations": "Word counts use whitespace-separated words and include the judge. A verdict is a model assessment, not a fact-check or a measured research finding. This summary does not populate the Findings page."
+    }
+  },
+  "findings": {
+    "headerTitle": "Findings",
+    "headerSubtitle": "High-level metrics and research hypotheses for evaluating multi-agent AI debate.",
+    "dataNotice": "No aggregate research dataset is connected. Metric values below are placeholders, not measured results. The hypotheses are untested and are not research conclusions.",
+    "metricsTitle": "Research metrics",
+    "metrics": [
+      {
+        "label": "Evaluated debates",
+        "value": "Not available",
+        "description": "Number of completed debate runs scored against a documented evaluation dataset."
+      },
+      {
+        "label": "Accuracy change",
+        "value": "Not measured",
+        "description": "Percentage-point difference between debate and a single-agent baseline on the same factual benchmark questions."
+      },
+      {
+        "label": "Median latency",
+        "value": "Not measured",
+        "description": "Median seconds from submission through the judge's verdict across completed runs, including retries."
+      },
+      {
+        "label": "Mean token usage",
+        "value": "Not measured",
+        "description": "Mean total prompt and completion tokens across both advocates and the judge per completed debate."
+      }
+    ],
+    "hypothesesTitle": "Research hypotheses",
+    "hypothesesDescription": "These assertions describe questions to test with this application, not established benefits of AI debate.",
+    "hypothesisStatus": "Untested hypothesis",
+    "evidenceLabel": "Evidence needed:",
+    "hypotheses": [
+      {
+        "title": "Debate may improve factual accuracy",
+        "assertion": "Opposing advocates may expose errors that a single-agent response leaves uncorrected.",
+        "evidenceNeeded": "Compare debate outcomes with single-agent responses on the same benchmark, document model and token budgets, and report uncertainty around the accuracy difference."
+      },
+      {
+        "title": "Model diversity may improve critique",
+        "assertion": "Advocates using different models may identify a wider range of reasoning weaknesses than advocates using the same model.",
+        "evidenceNeeded": "Compare mixed-model and same-model runs under matched conditions, using blinded assessments of reasoning quality and factual correctness."
+      },
+      {
+        "title": "Additional rounds may have diminishing returns",
+        "assertion": "More debate rounds may improve answer quality, but any gains may plateau while latency and token usage increase.",
+        "evidenceNeeded": "Repeat evaluations at multiple round counts and report quality, end-to-end latency, token usage, and failure rates together."
+      }
+    ],
+    "methodologyTitle": "Before publishing measured findings",
+    "methodology": [
+      "Identify the dataset, its version, the sample size, and which runs were included or excluded.",
+      "Record model versions, prompts, speaker order, round counts, and resource budgets.",
+      "Use a documented scoring rubric and single-agent baseline; a judge's verdict alone is not evidence of factual correctness.",
+      "Report uncertainty, failed runs, limitations, and reproducible evaluation settings alongside any aggregate result."
+    ],
+    "ctaTitle": "Explore a debate",
+    "ctaSubtitle": "Try model combinations and debate settings. Interactive runs do not automatically populate these research metrics.",
+    "ctaButton": "Open Debate Room"
+  },
+  "faq": {
+    "headerTitle": "Frequently Asked Questions",
+    "headerSubtitle": "Find answers to common questions about our services, process, and support.",
+    "categories": [
+      {
+        "category": "General Questions",
+        "questions": [
+          {
+            "question": "What services do you offer?",
+            "answer": "We offer a comprehensive range of services including consulting, technology solutions, marketing, training, data analytics, and project management. Each service is tailored to meet your specific business needs."
+          },
+          {
+            "question": "How long have you been in business?",
+            "answer": "We've been serving businesses since 2010, accumulating over a decade of experience and expertise across various industries."
+          },
+          {
+            "question": "What industries do you work with?",
+            "answer": "We work with businesses across multiple industries including technology, healthcare, retail, finance, manufacturing, and more. Our solutions are adaptable to meet industry-specific requirements."
+          }
+        ]
+      },
+      {
+        "category": "Getting Started",
+        "questions": [
+          {
+            "question": "How do I get started with your services?",
+            "answer": "Simply contact us through our contact form, email, or phone. We'll schedule a consultation to discuss your needs and create a customized solution for your business."
+          },
+          {
+            "question": "Do you offer free consultations?",
+            "answer": "Yes! We offer a free initial consultation to understand your needs and determine how we can best help your business achieve its goals."
+          },
+          {
+            "question": "What is your typical project timeline?",
+            "answer": "Project timelines vary based on scope and complexity. Simple projects may take 2-4 weeks, while larger implementations can take 3-6 months. We provide detailed timelines during the consultation phase."
+          }
+        ]
+      },
+      {
+        "category": "Pricing & Payment",
+        "questions": [
+          {
+            "question": "How do you price your services?",
+            "answer": "Pricing is customized based on project scope, complexity, and duration. We offer both project-based and retainer pricing models. We'll provide a detailed quote after understanding your requirements."
+          },
+          {
+            "question": "Do you require a deposit?",
+            "answer": "Yes, we typically require a 50% deposit to begin work, with the remainder due upon project completion. Payment terms can be discussed during the consultation."
+          },
+          {
+            "question": "What payment methods do you accept?",
+            "answer": "We accept various payment methods including bank transfers, credit cards, and checks. We'll work with you to find the most convenient payment option."
+          }
+        ]
+      },
+      {
+        "category": "Support & Maintenance",
+        "questions": [
+          {
+            "question": "Do you provide ongoing support?",
+            "answer": "Yes, we offer comprehensive support and maintenance packages to ensure your solutions continue to perform optimally. Support packages can be customized to your needs."
+          },
+          {
+            "question": "What are your support hours?",
+            "answer": "Our standard support hours are Monday-Friday, 9 AM - 6 PM. We also offer extended and 24/7 support options for mission-critical systems."
+          },
+          {
+            "question": "How quickly do you respond to support requests?",
+            "answer": "Response times vary based on your support plan. Standard support provides response within 24 hours, while premium support offers response within 2-4 hours for critical issues."
+          }
+        ]
+      }
+    ],
+    "ctaTitle": "Still Have Questions?",
+    "ctaSubtitle": "Can't find the answer you're looking for? We're here to help!",
+    "ctaButton": "Contact Us"
+  },
+  "contact": {
+    "headerTitle": "Contact Us",
+    "headerSubtitle": "Get in touch with us. We'd love to hear from you!",
+    "info": {
+      "title": "Contact Information",
+      "addressLabel": "Address",
+      "phoneLabel": "Phone",
+      "emailLabel": "Email",
+      "hoursLabel": "Business Hours",
+      "addressLines": ["123 Business Street", "Suite 456", "City, State 12345"],
+      "addressSingleLine": "123 Business St, City, State 12345",
+      "phone": "(555) 123-4567",
+      "email": "info@business.com",
+      "hoursLines": ["Monday - Friday: 9:00 AM - 6:00 PM", "Saturday: 10:00 AM - 4:00 PM", "Sunday: Closed"]
+    },
+    "form": {
+      "title": "Send Us a Message",
+      "nameLabel": "Name *",
+      "emailLabel": "Email *",
+      "phoneLabel": "Phone",
+      "subjectLabel": "Subject *",
+      "messageLabel": "Message *",
+      "namePlaceholder": "Your name",
+      "emailPlaceholder": "your.email@example.com",
+      "phonePlaceholder": "(555) 123-4567",
+      "subjectPlaceholder": "How can we help?",
+      "messagePlaceholder": "Tell us more about your inquiry...",
+      "send": "Send Message",
+      "sending": "Sending...",
+      "success": "Thank you for your message! We will get back to you soon.",
+      "error": "There was an error submitting your message. Please try again or contact us directly.",
+      "unavailable": "Contact submission is disabled until Firebase is configured. No messages will be sent or saved."
+    }
+  },
+  "footer": {
+    "quickLinks": "Quick Links",
+    "contactInfo": "Contact Info",
+    "rights": "All rights reserved."
+  }
+}

@@ -1,0 +1,56 @@
+import React from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import Layout from './components/Layout';
+import Home from './pages/Home';
+import About from './pages/About';
+import EnhancedDebateLayout from './components/EnhancedDebateLayout';
+import DebateConfiguration from './pages/EnhancedDebateRoom/DebateConfiguration';
+import DebateRoomEnhanced from './pages/EnhancedDebateRoom/DebateRoomEnhanced';
+import DebateAnalysis from './pages/EnhancedDebateRoom/DebateAnalysis';
+import Findings from './pages/Findings';
+import DebateArchive from './pages/DebateArchive';
+import FAQ from './pages/FAQ';
+import Contact from './pages/Contact';
+import DebateRoom from './pages/DebateRoom-02-Eave';
+
+function LegacyRouteRedirect() {
+  const { pathname, search, hash } = useLocation();
+  const segments = pathname.split('/').filter(Boolean);
+  if (segments[0] === 'en' || segments[0] === 'es') segments.shift();
+  const path = `/${segments.join('/')}`;
+  const destination = path === '/testimonials' ? '/findings'
+    : path === '/services' ? '/enhanced-debate/configuration' : path;
+  return <Navigate to={{ pathname: destination, search, hash }} replace />;
+}
+
+function App() {
+  return (
+    <Router>
+      <Routes>
+        <Route path="/en/*" element={<LegacyRouteRedirect />} />
+        <Route path="/es/*" element={<LegacyRouteRedirect />} />
+        <Route path="/" element={<Layout />}>
+          <Route index element={<Home />} />
+          <Route path="debate-room" element={<DebateRoom />} />
+          <Route path="about" element={<About />} />
+          <Route path="services" element={<LegacyRouteRedirect />} />
+          <Route path="enhanced-debate" element={<EnhancedDebateLayout />}>
+            <Route index element={<Navigate to="configuration" replace />} />
+            <Route path="configuration" element={<DebateConfiguration />} />
+            <Route path="room" element={<DebateRoomEnhanced />} />
+            <Route path="analysis" element={<DebateAnalysis />} />
+            <Route path="*" element={<Navigate to="/enhanced-debate/configuration" replace />} />
+          </Route>
+          <Route path="findings" element={<Findings />} />
+          <Route path="debate-archive" element={<DebateArchive />} />
+          <Route path="testimonials" element={<LegacyRouteRedirect />} />
+          <Route path="faq" element={<FAQ />} />
+          <Route path="contact" element={<Contact />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Route>
+      </Routes>
+    </Router>
+  );
+}
+
+export default App;
