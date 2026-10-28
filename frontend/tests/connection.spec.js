@@ -17,7 +17,18 @@ test('app loads and backend health is reachable', async ({ page }) => {
 test('question and rounds produce a transcript and verdict', async ({ page }) => {
   test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked debate only.');
   await page.route('**/debate', async route => {
-    expect(route.request().postDataJSON()).toEqual({ question: 'Should transit be free?', rounds: 2 });
+    expect(route.request().postDataJSON()).toEqual({
+      question: 'Should transit be free?',
+      rounds: 2,
+      agent_a_model: 'gpt-6-luna',
+      agent_b_model: 'gpt-6-luna',
+      judge_model: 'gpt-6-luna',
+      argument_word_limit: 300,
+      first_speaker: 'Agent A',
+      custom_agent_a_prompt: expect.stringContaining('Agent A'),
+      custom_agent_b_prompt: expect.stringContaining('Agent B'),
+      custom_judge_prompt: expect.stringContaining('impartial judge'),
+    });
     const messages = [];
     for (let round = 1; round <= 2; round++) {
       for (const speaker of ['Agent A', 'Agent B']) {
