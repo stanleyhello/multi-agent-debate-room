@@ -45,7 +45,7 @@ test('question and rounds produce a transcript and verdict', async ({ page }) =>
   await page.getByRole('button', { name: 'Start debate' }).click();
   await expect(page.getByRole('status')).toHaveText('Debate complete.');
   await expect(page.locator('article')).toHaveCount(5);
-  await expect(page.getByText('Verdict: Tie', { exact: false })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Debate transcript' }).getByText('Verdict: Tie', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start debate' })).toBeEnabled();
 });
 
