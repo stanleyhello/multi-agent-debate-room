@@ -1,0 +1,32 @@
+
+
+Project number
+199020786503
+
+Project ID
+project-ae205225-2ad4-4410-9fd
+
+
+Instance ID = debate-db
+Type = PostgresSQL 18
+public IP Address = 34.169.52.17
+Cloud SQL Edition = Enterprise
+Region = us-west1
+
+connection name = project-ae205225-2ad4-4410-9fd:us-west1:debate-db
+
+Default TCP database port number = 5432
+
+
+Google Document
+https://docs.cloud.google.com/sql/docs/postgres/connection-options?_gl=1*9gkvtk*_ga*MjA0NDQ3MzIxNi4xNzkyMDc1NDA3*_ga_WH2QY8WWF5*czE3OTIwNzU0MDYkbzEkZzEkdDE3OTIwNzU2MzMkajU4JGwwJGgw
+
+
+
+Cloud SQL PostgresSQL user 'postgres'/Debate-super1
+
+*Point of Clarification, the database service is called "debate-db" that is not the name of the database.  
+
+
+
+
