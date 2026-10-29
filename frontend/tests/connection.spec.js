@@ -141,9 +141,9 @@ test('English SPA navigation, direct links and refreshes work', async ({ page })
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('#language-switcher')).toHaveCount(0);
-  await page.locator('footer').getByRole('link', { name: 'About Us', exact: true }).click();
-  await expect(page).toHaveURL(/\/about$/);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await page.locator('footer').getByRole('link', { name: 'Enhanced Debate Room', exact: true }).click();
+  await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
+  await expect(page.getByRole('heading', { name: 'Debate Configuration', exact: true })).toBeVisible();
   await page.goBack();
   await expect(page.getByLabel('Question or proposition')).toBeVisible();
 });
