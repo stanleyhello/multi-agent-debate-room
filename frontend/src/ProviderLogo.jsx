@@ -3,6 +3,10 @@ import React from 'react';
 export default function ProviderLogo({ modelId, size = 16 }) {
   if (!modelId) return null;
 
+  if (modelId.startsWith('openrouter/')) {
+    return <span aria-label="OpenRouter" style={{ color: '#6652a3', fontWeight: 700, fontSize: size, flexShrink: 0 }}>OR</span>;
+  }
+
   // Anthropic / Claude
   if (modelId.includes('claude')) {
     return (

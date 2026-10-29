@@ -1,0 +1,43 @@
+.mmlu-page h1 { font-size: 2rem; margin: 8px 0; letter-spacing: -.04em; }
+.mmlu-page header > p { color: #616973; }
+.mmlu-page .eyebrow { font-size: .72rem; font-weight: 650; letter-spacing: .12em; }
+.mmlu-page p { line-height: 1.6; }
+.mmlu-page form { margin-top: 32px; }
+.mmlu-page label { display: block; font-size: .9rem; font-weight: 600; }
+.mmlu-page textarea, .mmlu-page input { font: inherit; color: inherit; background: white; border: 1px solid #bfc6cd; border-radius: 6px; padding: 12px; }
+.mmlu-page textarea { display: block; width: 100%; margin-top: 8px; resize: vertical; line-height: 1.5; }
+.mmlu-page .controls { display: flex; align-items: end; gap: 16px; margin-top: 16px; }
+.mmlu-page input { display: block; width: 90px; margin-top: 6px; }
+.mmlu-page button { font: inherit; font-weight: 600; padding: 13px 20px; border: 0; border-radius: 6px; background: #263e64; color: white; cursor: pointer; }
+.mmlu-page button:disabled { opacity: .55; cursor: default; }
+.mmlu-page :focus-visible { outline: 3px solid #99b8ed; outline-offset: 3px; }
+.mmlu-page .hint { color: #616973; font-size: .8rem; }
+.mmlu-page .status { padding: 16px 0; border-bottom: 1px solid #dce0e4; font-size: .9rem; }
+.mmlu-page .error { padding: 14px; background: #fff0ee; color: #972b20; border-radius: 6px; overflow-wrap: anywhere; }
+.mmlu-page article { background: white; border: 1px solid #dce0e4; padding: 22px; margin-top: 16px; border-radius: 8px; }
+.mmlu-page h2 { font-size: .9rem; margin: 0 0 12px; }
+.mmlu-page .contribution { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.mmlu-page .verdict { border-color: #7189ac; background: #f0f4fa; }
+.mmlu-page .mode-switch { display: flex; gap: 8px; margin: 24px 0; flex-wrap: wrap; }
+.mmlu-page .mode-switch button[aria-pressed="false"] { background: #e3e8ef; color: #263e64; }
+.mmlu-page .evaluation-title { font-size: 1.2rem; margin-top: 28px; }
+.mmlu-page .evaluation-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.mmlu-page .evaluation-controls input { width: 100%; }
+.mmlu-page select { display: block; font: inherit; width: 100%; background: white; border: 1px solid #bfc6cd; border-radius: 6px; padding: 12px; margin-top: 6px; color: inherit; }
+.mmlu-page .saved-runs { margin-top: 28px; display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.mmlu-page .saved-runs label { flex: 1; min-width: 220px; }
+.mmlu-page .evaluation-actions { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.mmlu-page progress { width: 100%; accent-color: #263e64; }
+.mmlu-page .table-scroll { overflow-x: auto; margin: 24px 0; }
+.mmlu-page table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+.mmlu-page caption { text-align: left; font-weight: 650; padding-bottom: 12px; }
+.mmlu-page th, .mmlu-page td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #dce0e4; }
+.mmlu-page details { border-top: 1px solid #dce0e4; padding: 14px 0; }
+.mmlu-page summary { cursor: pointer; font-size: .9rem; font-weight: 600; }
+.mmlu-page code { overflow-wrap: anywhere; }
+.mmlu-page .comparison { margin: 24px 0; padding: 18px; border: 1px solid #b6c5db; border-radius: 8px; background: #f0f4fa; }
+.mmlu-page .comparison-stats { display: flex; gap: 28px; flex-wrap: wrap; }
+.mmlu-page .comparison-stats strong { font-size: 1.4rem; }
+.mmlu-page .debate-turn { padding: 12px 0; border-top: 1px solid #dce0e4; }
+.mmlu-page .debate-turn h3 { font-size: .85rem; overflow-wrap: anywhere; }
+@media (max-width:480px) { .mmlu-page { padding-inline: 12px; } .mmlu-page article { padding: 12px; } }

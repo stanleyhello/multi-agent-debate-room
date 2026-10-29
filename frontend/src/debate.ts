@@ -60,6 +60,9 @@ export const DEFAULT_CONFIGURATION: DebateConfiguration = {
 };
 
 export const AVAILABLE_MODELS = [
+  { id: 'openrouter/qwen/qwen3.7-flash', label: 'Qwen3.7 Flash (OpenRouter)' },
+  { id: 'openrouter/openai/gpt-oss-20b', label: 'GPT-OSS 20B (OpenRouter)' },
+  { id: 'openrouter/meta-llama/llama-3.1-8b-instruct', label: 'Llama 3.1 8B Instruct (OpenRouter)' },
   { id: 'gpt-6-luna', label: 'GPT-6 Luna (OpenAI)' },
   { id: 'gpt-6-sol', label: 'GPT-6 Sol (OpenAI)' },
   { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (Anthropic)' },
