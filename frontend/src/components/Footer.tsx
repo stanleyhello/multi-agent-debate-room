@@ -9,31 +9,27 @@ function Footer() {
       <Container>
         <Row>
           <Col md={4}>
-            <h5>Business Name</h5>
-            <p>Your trusted partner for quality services.</p>
+            <h5>Multi-Agent Debate Room</h5>
+            <p>Testing Arguing AI systems.</p>
           </Col>
           <Col md={4}>
             <h5>Quick Links</h5>
             <ul className="list-unstyled">
               <li><Link to="/" className="text-light">{content.nav.home}</Link></li>
               <li><Link to="/debate-room" className="text-light">{content.nav.debateRoom}</Link></li>
-              <li><Link to="/about" className="text-light">{content.nav.about}</Link></li>
+              {/* <li><Link to="/about" className="text-light">{content.nav.about}</Link></li> */}
               <li><Link to="/enhanced-debate/configuration" className="text-light">{content.nav.enhancedDebate}</Link></li>
-              <li><Link to="/contact" className="text-light">{content.nav.contact}</Link></li>
+              {/* <li><Link to="/contact" className="text-light">{content.nav.contact}</Link></li> */}
             </ul>
           </Col>
           <Col md={4}>
-            <h5>Contact Info</h5>
-            <p>
-              Email: info@business.com<br />
-              Phone: (555) 123-4567<br />
-              Address: 123 Business St, City, State 12345
-            </p>
+            <h5></h5>
+            <p> </p>
           </Col>
         </Row>
         <Row className="mt-3">
           <Col className="text-center">
-            <p className="mb-0">&copy; 2024 Business Name. All rights reserved.</p>
+            <p className="mb-0">&copy; 2026 Multi-Agent Debate Room. All rights reserved.</p>
           </Col>
         </Row>
       </Container>

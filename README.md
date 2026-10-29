@@ -104,10 +104,15 @@ links before completion return to the room. No results are saved to Findings.
 The original `/debate-room` demo remains independent. Both flows share the form,
 streaming hook, model defaults, and transcript components.
 
-Findings presents placeholder research metrics, explicitly untested hypotheses,
-and the evidence needed before reporting conclusions. Its content lives under
-`findings` in `frontend/src/content.json`. No aggregate dataset is connected, and
-interactive debates do not update the page's metrics automatically.
+Findings presents **Exploring Multi-Agent Debate**, an undergraduate manuscript
+with author credits, a 125–300-word abstract, Introduction, Materials and Methods,
+Results, Discussion, and an annotated bibliography. Section links, a reporting-status
+table, and a responsive reading layout support manuscript navigation. Its content
+lives under `findings` in `frontend/src/content.json`. The evaluation protocol is
+proposed, the hypotheses are untested, and no aggregate dataset is connected.
+Interactive debates do not update the manuscript automatically. Real-time fact
+checking and systematic fallacy verification remain research objectives, not
+validated capabilities or measured findings.
 
 The debate page retains model selection, rounds, word limit, first speaker,
 custom prompts, streamed responses, provider badges, error reporting, and the
@@ -118,7 +123,9 @@ All page content shares the Debate Room's compact layout and muted palette
 through `frontend/src/style.css`, imported once by `main.tsx`. The `.app-page`
 wrapper scopes the shared typography, forms, buttons, badges, and panels.
 Informational pages use semantic HTML instead of Bootstrap page components;
-FAQ uses native expandable details. Navigation and the footer retain their
+FAQ uses native expandable details to explain the research purpose, free access,
+debate configuration, judge verdicts, analysis, and current limitations. Its primary
+action opens the Enhanced Debate Room configuration. Navigation and the footer retain their
 existing Bootstrap styling. `main.tsx` imports Bootstrap's compiled CSS before
 `style.css`, which preserves the custom Bootstrap palette and global body font.
 No Sass compilation is required.

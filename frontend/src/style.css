@@ -80,4 +80,30 @@ body { font-family: sans-serif; }
 .debate-archive .archive-summary { padding: 10px 12px; border: 1px solid #bfc6cd; border-radius: 6px; background: white; font-size: .9rem; align-content: center; }
 .debate-archive time { white-space: nowrap; }
 .debate-archive .archive-action, .debate-archive .archive-action:hover { padding: 8px 10px; background: #00b8df; color: #102b35; font-size: .875rem; }
+.findings-manuscript { max-width: 880px; }
+.findings-manuscript .manuscript-header { text-align: center; padding-bottom: 24px; border-bottom: 1px solid #dce0e4; margin-bottom: 24px; }
+.findings-manuscript h1 { font-family: Georgia, serif; font-size: clamp(2rem, 5vw, 2.75rem); letter-spacing: -.025em; }
+.findings-manuscript .manuscript-authors { color: #202830; margin: 20px 0 12px; }
+.findings-manuscript h2 { font-family: Georgia, serif; font-size: 1.5rem; margin-bottom: 18px; }
+.findings-manuscript h3 { font-size: 1rem; margin-top: 24px; }
+.findings-manuscript .page-section { margin-top: 40px; }
+.findings-manuscript .page-section > p, .findings-manuscript .manuscript-subsection p { line-height: 1.8; }
+.findings-manuscript [id] { scroll-margin-top: 24px; }
+.findings-manuscript .manuscript-contents { border-bottom: 1px solid #dce0e4; padding: 8px 0 20px; }
+.findings-manuscript .manuscript-contents ol { display: flex; flex-wrap: wrap; gap: 12px 24px; list-style: none; padding: 0; margin: 0; font-size: .9rem; }
+.findings-manuscript .manuscript-abstract { padding: 24px; background: #f6f7f8; border-left: 3px solid #7189ac; }
+.findings-manuscript .manuscript-abstract p { margin-bottom: 0; }
+.findings-manuscript .manuscript-hypotheses, .findings-manuscript .manuscript-references { padding-left: 24px; }
+.findings-manuscript .manuscript-hypotheses li, .findings-manuscript .manuscript-references li { padding-left: 6px; margin-bottom: 24px; }
+.findings-manuscript .manuscript-table { width: 100%; table-layout: fixed; border-collapse: collapse; margin: 24px 0 12px; font-size: .9rem; }
+.findings-manuscript .manuscript-table caption { caption-side: top; color: #616973; padding: 0 0 12px; }
+.findings-manuscript .manuscript-table th, .findings-manuscript .manuscript-table td { padding: 12px; border-bottom: 1px solid #dce0e4; text-align: left; vertical-align: top; }
+.findings-manuscript .manuscript-table thead { background: #f0f4fa; }
+.findings-manuscript .manuscript-table th:first-child { width: 27%; }
+.findings-manuscript .manuscript-table th:nth-child(2) { width: 23%; }
+.findings-manuscript .manuscript-demo { border-top: 1px solid #dce0e4; padding-top: 24px; margin-top: 40px; }
+@media (max-width: 480px) {
+  .findings-manuscript .manuscript-abstract { padding: 16px; }
+  .findings-manuscript .manuscript-table th, .findings-manuscript .manuscript-table td { padding: 8px 5px; }
+}
 @media (max-width: 480px) { .app-page { margin-top: 28px; padding-inline: 16px; } .app-page article, .app-page .page-faq { padding: 16px; } }

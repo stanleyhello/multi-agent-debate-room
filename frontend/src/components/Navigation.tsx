@@ -17,8 +17,8 @@ function Navigation() {
             <Nav.Link as={Link} to="/debate-archive">{content.nav.debateArchive}</Nav.Link>
             <Nav.Link as={Link} to="/findings">{content.nav.findings}</Nav.Link>
             <Nav.Link as={Link} to="/faq">{content.nav.faq}</Nav.Link>
-            <Nav.Link as={Link} to="/contact">{content.nav.contact}</Nav.Link>
-            <Nav.Link as={Link} to="/about">{content.nav.about}</Nav.Link>
+            {/* <Nav.Link as={Link} to="/contact">{content.nav.contact}</Nav.Link>
+            <Nav.Link as={Link} to="/about">{content.nav.about}</Nav.Link> */}
           </Nav>
         </Navbar.Collapse>
       </Container>

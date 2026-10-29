@@ -274,8 +274,8 @@ test('Portfolio is removed from navigation and old URLs fall back to Home', asyn
   }
 });
 
-test('all pages share the debate typography, panels and responsive layout', async ({ page }) => {
-  const paths = ['', '/about', '/contact', '/faq', '/enhanced-debate/configuration', '/findings'];
+test('standard pages share the debate typography, panels and responsive layout', async ({ page }) => {
+  const paths = ['', '/about', '/contact', '/faq', '/enhanced-debate/configuration'];
   for (const width of [1280, 375]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/debate-room');
@@ -335,9 +335,48 @@ test('restyled FAQ preserves keyboard expansion and one open answer per category
   await otherCategory.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(otherCategory).not.toHaveAttribute('open');
-  await page.locator('main').getByRole('link', { name: 'Contact Us', exact: true }).click();
-  await expect(page).toHaveURL(/\/contact$/);
-  await expect(page.getByLabel('Email *', { exact: true })).toBeDisabled();
+  await page.locator('main').getByRole('link', { name: 'Open Enhanced Debate Room', exact: true }).click();
+  await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
+  await expect(page.getByLabel('Question or proposition')).toBeVisible();
+});
+
+test('FAQ explains free research access and current debate capabilities on desktop and mobile', async ({ page }) => {
+  for (const width of [1280, 375, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/faq');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Frequently Asked Questions');
+    await expect(page.locator('.page-notice')).toContainText('free to use');
+    await expect(page.locator('.page-notice')).toContainText('no application fees, subscriptions, or payments required');
+    await expect(page.locator('.page-section > h2')).toHaveText([
+      'About the Project', 'Getting Started', 'Understanding the Results', 'Research and Current Limitations',
+    ]);
+    const answers = [
+      ['What is the Multi-Agent Debate Room?', 'Two AI advocates'],
+      ['Who is this application for?', 'Students, researchers, policy analysts'],
+      ['Does it cost anything to use?', 'No. The application is free to use.'],
+      ['How do I start a debate?', 'Enhanced Debate Room'],
+      ['What debate settings can I change?', '1–20 rounds'],
+      ['What makes a good debate question?', 'clear proposition'],
+      ['How is the winner chosen?', 'not proof that the winning position is correct'],
+      ['Does the application fact-check every claim?', 'does not provide validated real-time fact checking'],
+      ['What does Debate Analysis show?', 'without another AI request'],
+      ['Are my debates saved in the Debate Archive?', 'sample entries, not saved debates'],
+      ['Has the project proved that multi-agent debate is better than a single AI?', 'Not yet.'],
+      ['What if a debate fails or has no judge verdict?', 'Analysis requires a completed debate with a verdict'],
+    ];
+    await expect(page.locator('.page-faq')).toHaveCount(answers.length);
+    for (const [question, answer] of answers) {
+      const detail = page.locator('details').filter({ has: page.locator('summary', { hasText: question }) });
+      await detail.locator('summary').click();
+      await expect(detail.locator('p')).toBeVisible();
+      await expect(detail.locator('p')).toContainText(answer);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+    await expect(page.getByRole('main')).not.toContainText('50% deposit');
+    await expect(page.getByRole('main')).not.toContainText('Pricing & Payment');
+    await expect(page.getByRole('main').getByRole('link', { name: 'Open Enhanced Debate Room' }))
+      .toHaveAttribute('href', '/enhanced-debate/configuration');
+  }
 });
 
 test('Bootstrap shell retains its custom palette, font and responsive navigation', async ({ page }) => {
@@ -397,34 +436,92 @@ test.describe('English-only content', () => {
     await expect(page.getByRole('alert')).toContainText('Contact submission is disabled until Firebase is configured.');
   });
 
-  test('Findings distinguishes placeholder metrics and hypotheses from measured research', async ({ page }) => {
+  test('Findings presents an IMRaD manuscript without claiming measured research', async ({ page }) => {
     await page.goto('/');
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     await expect(nav.getByRole('link', { name: 'Testimonials', exact: true })).toHaveCount(0);
     await nav.getByRole('link', { name: 'Findings', exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === '/findings');
-    await expect(page.getByRole('heading', { name: 'Findings', exact: true })).toBeVisible();
-    await expect(page.locator('.page-notice')).toContainText('placeholders, not measured results');
-    const metrics = page.getByRole('region', { name: 'Research metrics' });
-    await expect(metrics.locator('h3')).toHaveText([
+    await expect(page.getByRole('heading', { name: 'Exploring Multi-Agent Debate', level: 1 })).toBeVisible();
+    const manuscript = page.getByRole('article', { name: 'Exploring Multi-Agent Debate' });
+    await expect(manuscript.locator('.manuscript-authors')).toHaveText('Stanley He, Nathan Eave, Nicholas Park, Thane Thompson');
+    const headings = [
+      'Abstract', 'Introduction', 'Materials and Methods', 'Results',
+      'Discussion', 'Literature Cited / References',
+    ];
+    await expect(manuscript.locator(':scope > section > h2')).toHaveText(headings);
+    const contents = page.getByRole('navigation', { name: 'Manuscript contents' });
+    await expect(contents.getByRole('link')).toHaveText(headings);
+    for (const heading of headings) {
+      const link = contents.getByRole('link', { name: heading, exact: true });
+      const target = await link.getAttribute('href');
+      await link.click();
+      await expect(page).toHaveURL(url => url.hash === target);
+      await expect(page.locator(target)).toBeInViewport();
+    }
+    const abstract = await page.getByRole('region', { name: 'Abstract', exact: true }).locator('p').innerText();
+    const wordCount = abstract.trim().split(/\s+/).length;
+    expect(wordCount).toBeGreaterThanOrEqual(125);
+    expect(wordCount).toBeLessThanOrEqual(300);
+    await expect(page.locator('.page-notice')).toContainText('not a completed experiment');
+    const metrics = page.getByRole('table');
+    await expect(metrics.locator('caption')).toContainText('not measured results');
+    await expect(metrics.getByRole('columnheader')).toHaveText(['Measure', 'Current status', 'Definition']);
+    await expect(metrics.getByRole('rowheader')).toHaveText([
       'Evaluated debates', 'Accuracy change', 'Median latency', 'Mean token usage',
     ]);
-    await expect(metrics.locator('.page-metric-value')).toHaveText([
+    await expect(metrics.locator('tbody tr td:first-of-type')).toHaveText([
       'Not available', 'Not measured', 'Not measured', 'Not measured',
     ]);
     const hypotheses = page.getByRole('region', { name: 'Research hypotheses' });
-    await expect(hypotheses.locator('article')).toHaveCount(3);
-    await expect(hypotheses.getByText('Untested hypothesis', { exact: true })).toHaveCount(3);
+    await expect(hypotheses.getByRole('listitem')).toHaveCount(3);
+    await expect(hypotheses).toContainText('not established benefits');
     await expect(hypotheses.getByText('Evidence needed:', { exact: true })).toHaveCount(3);
-    await expect(page.getByRole('region', { name: 'Before publishing measured findings' }))
-      .toContainText("a judge's verdict alone is not evidence of factual correctness");
+    await expect(page.getByRole('region', { name: 'Materials and Methods', exact: true }))
+      .toContainText('Proposed protocol');
+    await expect(page.getByRole('region', { name: 'Discussion', exact: true }))
+      .toContainText('does not implement validated real-time fact checking');
+    const references = page.getByRole('region', { name: 'Literature Cited / References', exact: true });
+    await expect(references.getByRole('listitem')).toHaveCount(4);
+    const referenceUrls = [
+      'https://proceedings.mlr.press/v235/du24e.html',
+      'https://proceedings.mlr.press/v235/smit24a.html',
+      'https://www.jmlr.org/papers/v25/24-0023.html',
+      'https://arxiv.org/abs/2306.05685',
+    ];
+    for (const [index, url] of referenceUrls.entries()) {
+      await expect(references.getByRole('link').nth(index)).toHaveAttribute('href', url);
+      await expect(references.getByRole('listitem').nth(index).locator('p')).toHaveCount(2);
+    }
+    const citations = page.getByRole('region', { name: 'Introduction', exact: true }).getByRole('link');
+    await expect(citations).toHaveCount(4);
+    for (const citation of await citations.all()) {
+      await citation.click();
+      const target = await citation.getAttribute('href');
+      await expect(references.locator(target)).toBeInViewport();
+    }
     await expect(page.getByRole('main')).not.toContainText('Client Satisfaction');
     await expect(page.getByRole('main')).toContainText('Interactive runs do not automatically populate these research metrics.');
     await page.reload();
-    await expect(page.getByRole('heading', { name: 'Findings', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Exploring Multi-Agent Debate', level: 1 })).toBeVisible();
     await page.getByRole('link', { name: 'Open Debate Room', exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === '/debate-room');
     await expect(page.getByLabel('Question or proposition')).toBeVisible();
+  });
+
+  test('Findings manuscript stays readable without horizontal overflow', async ({ page }) => {
+    for (const width of [1280, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/findings');
+      await expect(page.getByRole('heading', { level: 1 })).toHaveCSS('text-align', 'center');
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      for (const element of await page.locator('.manuscript-table th, .manuscript-table td, .manuscript-contents a').all()) {
+        const box = await element.boundingBox();
+        expect(box.x).toBeGreaterThanOrEqual(0);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+        expect(await element.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      }
+    }
   });
 
   test('old testimonial bookmarks redirect to Findings without losing URL state', async ({ page }) => {
@@ -432,7 +529,8 @@ test.describe('English-only content', () => {
       await page.goto(`${path}?source=bookmark#findings-hypotheses`);
       await expect(page).toHaveURL(url =>
         url.pathname === '/findings' && url.search === '?source=bookmark' && url.hash === '#findings-hypotheses');
-      await expect(page.getByRole('heading', { name: 'Findings', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Exploring Multi-Agent Debate', level: 1 })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Research hypotheses', exact: true })).toBeVisible();
     }
   });
 });
