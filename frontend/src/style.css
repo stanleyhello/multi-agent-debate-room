@@ -88,7 +88,7 @@ body { font-family: sans-serif; }
 .findings-manuscript h3 { font-size: 1rem; margin-top: 24px; }
 .findings-manuscript .page-section { margin-top: 40px; }
 .findings-manuscript .page-section > p, .findings-manuscript .manuscript-subsection p { line-height: 1.8; }
-.findings-manuscript [id] { scroll-margin-top: 24px; }
+.findings-manuscript [id] { scroll-margin-top: 5rem; }
 .findings-manuscript .manuscript-contents { border-bottom: 1px solid #dce0e4; padding: 8px 0 20px; }
 .findings-manuscript .manuscript-contents ol { display: flex; flex-wrap: wrap; gap: 12px 24px; list-style: none; padding: 0; margin: 0; font-size: .9rem; }
 .findings-manuscript .manuscript-abstract { padding: 24px; background: #f6f7f8; border-left: 3px solid #7189ac; }
@@ -106,4 +106,5 @@ body { font-family: sans-serif; }
   .findings-manuscript .manuscript-abstract { padding: 16px; }
   .findings-manuscript .manuscript-table th, .findings-manuscript .manuscript-table td { padding: 8px 5px; }
 }
+@media (max-width: 991.98px) { .findings-manuscript [id] { scroll-margin-top: 20rem; } }
 @media (max-width: 480px) { .app-page { margin-top: 28px; padding-inline: 16px; } .app-page article, .app-page .page-faq { padding: 16px; } }
