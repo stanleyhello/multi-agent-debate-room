@@ -1,7 +1,9 @@
 import asyncio
 import json
+import os
+import litellm
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from litellm import acompletion
@@ -65,7 +67,7 @@ class DebateRequest(BaseModel):
     agent_a_model: str = Field(default="gpt-6-luna")
     agent_b_model: str = Field(default="gpt-6-luna")
     judge_model: str = Field(default="gpt-6-luna")
-    argument_word_limit: int = Field(default=300)
+    argument_word_limit: int = Field(default=300, ge=50, le=1000, strict=True)
     first_speaker: Literal["Agent A", "Agent B"] = Field(default="Agent A")
     custom_agent_a_prompt: str = Field(default=AGENT_A_PROMPT)
     custom_agent_b_prompt: str = Field(default=AGENT_B_PROMPT)
@@ -169,7 +171,17 @@ async def run_debate(request: DebateRequest):
                 )                    
                 break
 
-            except litellm.exceptions.RateLimitError:
+            except litellm.exceptions.RateLimitError as error:
+                code = getattr(error, "code", None)
+                response = getattr(error, "response", None)
+                if response is not None:
+                    try:
+                        code = response.json().get("error", {}).get("code", code)
+                    except (ValueError, AttributeError):
+                        pass
+                if code in {"insufficient_quota", "billing_hard_limit_reached"}:
+                    yield event("error", message="API credits or spending limit reached. Check your API billing and project budget.")
+                    return
                 if attempt < 2:
                     delay = 15
                     yield event("waiting", message=f"{turn_model} rate limit reached. Retrying in {delay}s…")
@@ -214,6 +226,12 @@ async def run_debate(request: DebateRequest):
 
 @app.post("/debate")
 async def debate(body: DebateRequest):
+    for model in {body.agent_a_model, body.agent_b_model, body.judge_model}:
+        key_name = ("ANTHROPIC_API_KEY" if model.startswith("claude") else
+                    "GEMINI_API_KEY" if model.startswith("gemini/") else "OPENAI_API_KEY")
+        key = os.getenv(key_name, "").strip()
+        if not key or key.startswith("put_your_"):
+            raise HTTPException(503, f"Add {key_name} to backend/.env, then restart the backend.")
     return StreamingResponse(
         run_debate(body),
         media_type="application/x-ndjson",

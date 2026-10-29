@@ -3,6 +3,9 @@ name: Deploy main
 on:
   push:
     branches: [main]
+    paths-ignore:
+    - '**.md'
+    - 'docs/**'
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -39,6 +42,9 @@ jobs:
           npm run build
           npx playwright install --with-deps chromium
           npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Test backend health and CORS
         run: |
           python3 -m venv /tmp/debate-tests
