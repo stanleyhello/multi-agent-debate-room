@@ -1,0 +1,442 @@
+import asyncio
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import httpx
+
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+
+import evaluation as ev
+from answer_format import decode as decode_answer
+
+
+def row(number, category="math", **extra):
+    return ev.normalize({"question_id": number, "question": f"Test question {number}",
+                         "options": ["One", "Two", "Three"], "answer": "B", "answer_index": 1,
+                         "category": category, "cot_content": "SECRET TEST EXPLANATION", **extra})
+
+
+class EvaluationTest(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.env = patch.dict("os.environ", {"EVALUATION_DATA_DIR": self.directory.name, "OPENAI_API_KEY": "test-key"})
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        self.addCleanup(self.directory.cleanup)
+        self.bundle = {"dataset": ev.DATASET, "revision": "fixed-revision",
+                       "test": [row(n, "math" if n < 5 else "physics") for n in range(10)],
+                       "validation": [row(100, cot_content="WORKED SOLUTION. The answer is (B)."),
+                                      row(101, "physics", cot_content="PHYSICS SOLUTION. The answer is (B).") ]}
+        ev.write(ev.root() / "dataset.json", self.bundle)
+
+    def test_normalization_remaps_answer_after_placeholder(self):
+        question = row(1, options=["N/A", "Right", "Wrong"], answer="B", answer_index=1)
+        self.assertEqual(question["options"], ["Right", "Wrong"])
+        self.assertEqual(question["answer"], "A")
+        self.assertEqual(question["original_option_indices"], [1, 2])
+        with self.assertRaises(ValueError):
+            row(1, options=["N/A", "Right", "Wrong"], answer="A", answer_index=0)
+
+    def test_sample_and_zero_shot_prompt_are_reproducible_without_test_leakage(self):
+        request = ev.EvaluationRequest(count=8, seed=99)
+        first = ev.create_run(request)
+        second = ev.create_run(request)
+        self.assertEqual(first["question_ids"], second["question_ids"])
+        self.assertEqual(first["sample_sha256"], second["sample_sha256"])
+        self.assertEqual(first["shots"], 0)
+        self.assertEqual(first["configuration"]["max_tokens"], 16384)
+        self.assertEqual(first["request_settings"]["timeout"], 600)
+        self.assertEqual(first["configuration"]["concurrency"], 5)
+        self.assertNotIn("examples", first)
+        for question in first["questions"]:
+            text = first["prompts"][str(question["question_id"]) ]
+            self.assertNotIn("Solved example:", text)
+            self.assertNotIn("SOLUTION", text)
+            self.assertNotIn("SECRET TEST EXPLANATION", text)
+            self.assertNotIn("Final answer:", text)
+            self.assertIn(question["question"], text)
+        public = ev.public_run(first)
+        self.assertEqual(public["results"], [])
+        self.assertNotIn("questions", public)
+        self.assertNotIn("prompts", public)
+
+    def test_invalid_answer_is_not_guessed(self):
+        self.assertEqual(ev.prediction("Reasoning\nFinal answer: B", 3), "B")
+        for content in ("Reasoning\n**Final answer: B**", "Final answer: **B**",
+                        "**Final answer:** B", "`Final answer: B`", "Reasoning\n**Answer: B.**",
+                        "Reasoning\n**Answer: B. circles**", "B", "Reasoning\nFinal answer: b"):
+            self.assertEqual(ev.prediction(content, 3), "B", content)
+        for content in ("I think B", "Final answer: J", "Final answer: A\nFinal answer: B",
+                        "Final answer: B\nActually, maybe A", "**Final answer: A**\nFinal answer: B",
+                        "**Final answer: B**\nActually, maybe A", "**Final answer: J**",
+                        "Final answer: A, B", "Answer: A. first or B. second", "Answer: A. first, B",
+                        "Answer: A and B", "Answer: A\nFinal answer: B", "Reasoning\nB", ""):
+            self.assertIsNone(ev.prediction(content, 3), content)
+
+    def test_structured_single_answer_contract_and_truncation(self):
+        raw = '{"answer":"B","explanation":"Two is supported."}'
+        run = ev.create_run(ev.EvaluationRequest(count=1, output_format='structured',
+            model='openrouter/meta-llama/llama-3.1-8b-instruct'))
+        self.assertEqual(run['prompt_version'], 'mmlu-pro-single-structured-v1')
+        self.assertNotIn('end with exactly', run['instructions'])
+        question = run['questions'][0]
+        for finish, status in [('stop', 'answered'), ('length', 'invalid')]:
+            completion = AsyncMock(return_value=(raw, {'total_tokens': 5}, {'finish_reason': finish}))
+            result = asyncio.run(ev.request_question(run, question, completion))
+            self.assertEqual(result['status'], status)
+            self.assertEqual(result['raw_response'], raw)
+            self.assertEqual(result['usage']['total_tokens'], 5)
+            call = completion.call_args.kwargs
+            schema = call['response_format']['json_schema']['schema']
+            self.assertEqual(schema['properties']['answer']['enum'], ['A', 'B', 'C'])
+            self.assertEqual(call['extra_body']['provider']['only'], ['CoreWeave'])
+            self.assertTrue(call['extra_body']['provider']['require_parameters'])
+            self.assertNotIn('SECRET TEST EXPLANATION', json.dumps(call))
+            if finish == 'stop':
+                self.assertTrue(result['correct'])
+                self.assertEqual(result['selected_option'], 'B')
+                self.assertIn('Two is supported.', result['response'])
+            else:
+                self.assertIsNone(result['selected_option'])
+
+    def test_structured_parser_rejects_invalid_schema_and_ambiguous_answers(self):
+        for raw in ('{"answer":"AB","explanation":"x"}', '{"answer":["A","B"],"explanation":"x"}',
+                    '{"answer":"J","explanation":"x"}', '{"answer":"B"}',
+                    '{"answer":"B","explanation":""}', '{"answer":"B","explanation":null}',
+                    '{"answer":"B","explanation":"x","extra":1}',
+                    '{"answer":"A","answer":"B","explanation":"x"}',
+                    '{"answer":"B","explanation":"unfinished', 'Final answer: B'):
+            self.assertIsNone(decode_answer(raw, 'ABC'), raw)
+
+    def test_resume_skips_saved_answers_retries_errors_and_preserves_metrics(self):
+        run = ev.create_run(ev.EvaluationRequest(count=3, concurrency=1))
+        completion = AsyncMock(side_effect=[("Reasoning\nFinal answer: B", {"total_tokens": 7},
+                                            {"reported_model": "exact-model", "finish_reason": "stop"}),
+                                           RuntimeError("SECRET API KEY")])
+
+        async def execute(complete):
+            saved = ev.get_run(run["id"])
+            handle = ev.lock(ev.run_path(run["id"]).with_suffix(".lock"))
+            saved["status"] = "running"
+            ev.write(ev.run_path(run["id"]), saved)
+            await ev.execute(run["id"], complete, handle)
+
+        asyncio.run(execute(completion))
+        saved = ev.get_run(run["id"])
+        self.assertEqual(saved["status"], "failed")
+        self.assertNotIn("SECRET API KEY", json.dumps(ev.public_run(saved)))
+        self.assertEqual(ev.summary(saved)["answered"], 1)
+        self.assertEqual(ev.summary(saved)["errors"], 1)
+        retry = AsyncMock(side_effect=[("Final answer: C", {"total_tokens": 5}, {"finish_reason": "stop"}),
+                                      ("Final answer: B", {"total_tokens": 8}, {"finish_reason": "length"})])
+        asyncio.run(execute(retry))
+        saved = ev.get_run(run["id"])
+        self.assertEqual(saved["status"], "completed")
+        self.assertEqual(retry.await_count, 2)
+        self.assertEqual(ev.summary(saved)["invalid"], 1)
+        self.assertEqual(ev.summary(saved)["errors"], 0)
+        self.assertAlmostEqual(ev.summary(saved)["accuracy"], 1 / 3)
+        self.assertEqual(ev.summary(saved)["total_tokens"], 20)
+        self.assertEqual(len(saved["attempts"]), 4)
+        self.assertEqual(retry.call_args.kwargs["temperature"], 0)
+        self.assertEqual(retry.call_args.kwargs["max_tokens"], 16384)
+        self.assertEqual(retry.call_args.kwargs["timeout"], 600)
+
+    def test_lock_prevents_duplicate_running_and_detects_interruption(self):
+        run = ev.create_run(ev.EvaluationRequest(count=1))
+        run["status"] = "running"
+        handle = ev.lock(ev.run_path(run["id"]).with_suffix(".lock"))
+        try:
+            self.assertEqual(ev.public_run(run)["status"], "running")
+            with self.assertRaises(HTTPException):
+                ev.lock(ev.run_path(run["id"]).with_suffix(".lock"))
+        finally:
+            handle.close()
+        self.assertEqual(ev.public_run(run)["status"], "interrupted")
+
+    def test_pause_finishes_current_question_and_resumes(self):
+        run = ev.create_run(ev.EvaluationRequest(count=2, concurrency=1))
+
+        async def complete(**kwargs):
+            saved = ev.get_run(run["id"])
+            saved["pause_requested"] = True
+            ev.write(ev.run_path(run["id"]), saved)
+            return "Final answer: B", {}, {"finish_reason": "stop"}
+
+        handle = ev.lock(ev.run_path(run["id"]).with_suffix(".lock"))
+        asyncio.run(ev.execute(run["id"], complete, handle))
+        saved = ev.get_run(run["id"])
+        self.assertEqual(saved["status"], "paused")
+        self.assertEqual(len(saved["results"]), 1)
+
+    def test_endpoint_validation_and_exports(self):
+        app = FastAPI()
+        app.include_router(ev.router(AsyncMock(), {"gpt-6-luna"}))
+        with TestClient(app) as client:
+            for payload in ({"model": "unsupported"}, {"count": 0}, {"count": 1.5},
+                            {"count": 11}, {"count": 1, "subjects": ["unknown"]},
+                            {"concurrency": 0}, {"concurrency": 21}, {"concurrency": 1.5}):
+                self.assertEqual(client.post('/evaluations', json=payload).status_code, 422)
+            with patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
+                self.assertEqual(client.post('/evaluations', json={"count": 1}).status_code, 503)
+            run = ev.create_run(ev.EvaluationRequest(count=2))
+            self.assertEqual(client.get('/evaluations/not-a-run').status_code, 404)
+            detail = client.get(f'/evaluations/{run["id"]}').json()
+            self.assertNotIn("SECRET TEST EXPLANATION", json.dumps(detail))
+            export = client.get(f'/evaluations/{run["id"]}/export')
+            self.assertIn('attachment', export.headers['content-disposition'])
+            self.assertEqual(export.json()["question_ids"], run["question_ids"])
+            self.assertNotIn("SECRET TEST EXPLANATION", json.dumps(export.json()))
+
+    def test_five_concurrent_requests_save_out_of_order_and_pause_then_resume(self):
+        async def scenario():
+            run = ev.create_run(ev.EvaluationRequest(count=8))
+            gates = [asyncio.Event() for _ in range(8)]
+            started = []
+            active = 0
+            peak = 0
+
+            async def completion(**kwargs):
+                nonlocal active, peak
+                index = len(started)
+                started.append(kwargs["transcript"])
+                active += 1
+                peak = max(peak, active)
+                try:
+                    await gates[index].wait()
+                    return "Final answer: B", {"total_tokens": 1}, {"finish_reason": "stop"}
+                finally:
+                    active -= 1
+
+            async def wait_until(condition):
+                for _ in range(100):
+                    if condition():
+                        return
+                    await asyncio.sleep(0)
+                self.fail("Expected batch progress did not occur")
+
+            handle = ev.lock(ev.run_path(run["id"]).with_suffix(".lock"))
+            task = asyncio.create_task(ev.execute(run["id"], completion, handle))
+            await wait_until(lambda: len(started) == 5)
+            self.assertEqual(active, 5)
+            gates[2].set()
+            await wait_until(lambda: len(started) == 6)
+            saved = ev.get_run(run["id"])
+            self.assertEqual(len(saved["results"]), 1)
+            self.assertIn(str(run["question_ids"][2]), saved["results"])
+            saved["pause_requested"] = True
+            ev.write(ev.run_path(run["id"]), saved)
+            for gate in gates:
+                gate.set()
+            await asyncio.wait_for(task, 2)
+            saved = ev.get_run(run["id"])
+            self.assertEqual(saved["status"], "paused")
+            self.assertEqual(len(started), 6)
+            self.assertEqual(len(saved["results"]), 6)
+            self.assertEqual(saved["active_question_ids"], [])
+            self.assertEqual(peak, 5)
+            saved.update(status="running", pause_requested=False)
+            ev.write(ev.run_path(run["id"]), saved)
+            handle = ev.lock(ev.run_path(run["id"]).with_suffix(".lock"))
+            await ev.execute(run["id"], completion, handle)
+            saved = ev.get_run(run["id"])
+            self.assertEqual(saved["status"], "completed")
+            self.assertEqual(len(saved["results"]), 8)
+            self.assertEqual(ev.summary(saved)["total_tokens"], 8)
+            self.assertEqual(len(started), 8)
+
+        asyncio.run(scenario())
+
+    def test_failure_stops_scheduling_and_preserves_other_active_results(self):
+        async def scenario():
+            run = ev.create_run(ev.EvaluationRequest(count=8))
+            release = asyncio.Event()
+            calls = 0
+
+            async def completion(**kwargs):
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise RuntimeError('private provider details')
+                await release.wait()
+                return "Final answer: B", {}, {"finish_reason": "stop"}
+
+            handle = ev.lock(ev.run_path(run["id"]).with_suffix(".lock"))
+            task = asyncio.create_task(ev.execute(run["id"], completion, handle))
+            for _ in range(100):
+                await asyncio.sleep(0)
+                if ev.get_run(run["id"])["results"]:
+                    break
+            self.assertEqual(calls, 5)
+            self.assertEqual(ev.get_run(run["id"])["status"], run["status"])
+            release.set()
+            await asyncio.wait_for(task, 2)
+            saved = ev.get_run(run["id"])
+            self.assertEqual(saved["status"], "failed")
+            self.assertEqual(len(saved["results"]), 5)
+            self.assertEqual(ev.summary(saved)["answered"], 4)
+            self.assertEqual(ev.summary(saved)["errors"], 1)
+            self.assertNotIn('private provider details', json.dumps(saved))
+
+        asyncio.run(scenario())
+
+    def test_rate_limit_retry_honors_retry_after(self):
+        run = ev.create_run(ev.EvaluationRequest(count=1))
+        error = httpx.HTTPStatusError('limited', request=httpx.Request('POST', 'https://test'),
+                                      response=httpx.Response(429, headers={'Retry-After': '17'}))
+        error.status_code = 429
+        completion = AsyncMock(side_effect=[error, ('Final answer: B', {}, {'finish_reason': 'stop'})])
+        with patch('evaluation.asyncio.sleep', new_callable=AsyncMock) as sleep:
+            result = asyncio.run(ev.request_question(run, run['questions'][0], completion))
+        self.assertEqual(result['status'], 'answered')
+        sleep.assert_awaited_once_with(17)
+
+    def test_prepare_500_unique_questions_without_provider_calls_and_reuse_snapshot(self):
+        self.bundle['test'] = [row(i) for i in range(700)]
+        ev.write(ev.root() / 'dataset.json', self.bundle)
+        completion = AsyncMock()
+        app = FastAPI()
+        app.include_router(ev.router(completion, {'gpt-6-luna'}))
+        with TestClient(app) as client, patch.dict('os.environ', {'OPENAI_API_KEY': ''}):
+            response = client.post('/evaluations/prepare', json={})
+            self.assertEqual(response.status_code, 201)
+            prepared = response.json()
+            self.assertEqual(prepared['status'], 'pending')
+            self.assertEqual(prepared['summary']['total'], 500)
+            self.assertEqual(len(set(prepared['question_ids'])), 500)
+            self.assertEqual(prepared['results'], [])
+            self.assertEqual(prepared['configuration']['concurrency'], 5)
+            sample_id = prepared['sample_id']
+            self.assertTrue((ev.root() / 'samples' / f'{sample_id}.json').exists())
+            sample = client.get(f'/evaluations/{prepared["id"]}/sample').json()
+            self.assertEqual(sample['question_ids'], prepared['question_ids'])
+            for question in sample['questions']:
+                self.assertNotIn('answer', question)
+                self.assertNotIn('explanation', question)
+            # Exact sample reuse works even if the locally cached dataset disappears.
+            (ev.root() / 'dataset.json').unlink()
+            response = client.post('/evaluations/prepare', json={
+                'source_run_id': prepared['id'], 'count': 1, 'seed': 99, 'temperature': 0.3})
+            self.assertEqual(response.status_code, 201)
+            reused = response.json()
+            self.assertNotEqual(reused['id'], prepared['id'])
+            self.assertEqual(reused['sample_id'], sample_id)
+            self.assertEqual(reused['sample_sha256'], prepared['sample_sha256'])
+            self.assertEqual(reused['question_ids'], prepared['question_ids'])
+            self.assertEqual(reused['configuration']['count'], 500)
+            self.assertEqual(reused['configuration']['seed'], 42)
+            self.assertEqual(reused['configuration']['temperature'], 0.3)
+            self.assertEqual(reused['results'], [])
+            self.assertEqual(client.post('/evaluations/prepare', json={'model': 'unsupported'}).status_code, 422)
+        completion.assert_not_awaited()
+
+    def test_accuracy_interval_and_truncation_reporting(self):
+        run = ev.create_run(ev.EvaluationRequest(count=10))
+        self.assertIsNone(ev.summary(run)['accuracy_interval'])
+        run['results'] = {str(q['question_id']): {'status': 'invalid', 'correct': False, 'finish_reason': 'length'}
+                          for q in run['questions']}
+        stats = ev.summary(run)
+        self.assertEqual(stats['truncated'], 10)
+        self.assertAlmostEqual(stats['accuracy_interval']['lower'], 0)
+        self.assertAlmostEqual(stats['accuracy_interval']['upper'], 0.2775328, places=6)
+        for result in run['results'].values():
+            result.update(status='answered', correct=True, finish_reason='stop')
+        stats = ev.summary(run)
+        self.assertEqual(stats['truncated'], 0)
+        self.assertAlmostEqual(stats['accuracy_interval']['lower'], 0.7224672, places=6)
+        self.assertAlmostEqual(stats['accuracy_interval']['upper'], 1)
+
+    def test_provider_timeout_and_connection_diagnostics_exclude_secrets(self):
+        run = ev.create_run(ev.EvaluationRequest(count=1))
+        for error, category in ((httpx.ReadTimeout('SECRET KEY and private request'), 'timeout'),
+                                (httpx.ConnectError('SECRET KEY and private request'), 'connection')):
+            completion = AsyncMock(side_effect=error)
+            result = asyncio.run(ev.request_question(run, run['questions'][0], completion))
+            self.assertEqual(result['status'], 'error')
+            self.assertEqual(result['error_details']['category'], category)
+            self.assertIn(type(error).__name__, result['error_details']['exception_types'])
+            self.assertNotIn('SECRET', json.dumps(result))
+            self.assertIn('Completed answers are saved', result['error'])
+        error = RuntimeError('redacted')
+        error.__cause__ = httpx.ReadTimeout('secret')
+        self.assertEqual(ev.error_details(error)['category'], 'timeout')
+
+    def test_ingest_pins_revision_and_checks_split_ids(self):
+        # Independent copies because normalization expects the upstream schema.
+        original = {"question_id": 1, "question": "Q", "options": ["a", "b"],
+                    "answer": "A", "answer_index": 0, "category": "math", "cot_content": "a is correct"}
+        with patch('huggingface_hub.HfApi') as hub, patch('datasets.load_dataset') as load:
+            hub.return_value.dataset_info.return_value.sha = "pinned-sha"
+            load.return_value = {"test": [original], "validation": [original]}
+            info = ev.ingest()
+            self.assertEqual(info["revision"], "pinned-sha")
+            self.assertEqual(load.call_args.kwargs["revision"], "pinned-sha")
+            load.return_value = {"test": [original, original], "validation": [original]}
+            with self.assertRaises(ValueError):
+                ev.ingest()
+
+    def test_http_start_pause_resume_and_duplicate_protection(self):
+        async def scenario():
+            entered = asyncio.Event()
+            release = asyncio.Event()
+            calls = []
+
+            async def completion(**kwargs):
+                calls.append(kwargs)
+                if len(calls) == 1:
+                    entered.set()
+                    await release.wait()
+                return "Final answer: B", {"total_tokens": 12}, {"finish_reason": "stop", "reported_model": "reported-model"}
+
+            app = FastAPI()
+            model = "openrouter/meta-llama/llama-3.1-8b-instruct"
+            app.include_router(ev.router(completion, {model}))
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                with patch.dict('os.environ', {'OPENROUTER_API_KEY': '', 'OPENAI_API_KEY': 'test-openai-key'}):
+                    denied = await client.post('/evaluations', json={"count": 2, "model": model, "concurrency": 1})
+                self.assertEqual(denied.status_code, 503)
+                self.assertIn('OPENROUTER_API_KEY', denied.json()['detail'])
+                with patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test-router-key', 'OPENAI_API_KEY': ''}):
+                    response = await client.post('/evaluations', json={"count": 2, "model": model, "concurrency": 1})
+                self.assertEqual(response.status_code, 201)
+                run_id = response.json()["id"]
+                await asyncio.wait_for(entered.wait(), 2)
+                with patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test-router-key'}):
+                    self.assertEqual((await client.post(f'/evaluations/{run_id}/resume')).status_code, 409)
+                await client.post(f'/evaluations/{run_id}/pause')
+                release.set()
+                for _ in range(100):
+                    await asyncio.sleep(0)
+                    state = (await client.get(f'/evaluations/{run_id}')).json()
+                    if state["status"] == "paused":
+                        break
+                self.assertEqual(state["status"], "paused")
+                self.assertEqual(state["summary"]["answered"], 1)
+                with patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test-router-key', 'OPENAI_API_KEY': ''}):
+                    self.assertEqual((await client.post(f'/evaluations/{run_id}/resume')).status_code, 200)
+                for _ in range(100):
+                    await asyncio.sleep(0)
+                    state = (await client.get(f'/evaluations/{run_id}')).json()
+                    if state["status"] == "completed":
+                        break
+                self.assertEqual(state["status"], "completed")
+                self.assertEqual(state["summary"]["accuracy"], 1)
+                self.assertEqual(state["summary"]["total_tokens"], 24)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(state["shots"], 0)
+                for call in calls:
+                    self.assertEqual(call["model"], model)
+                    self.assertNotIn("SOLUTION", call["transcript"])
+                    self.assertNotIn("SECRET", call["transcript"])
+                with patch.dict('os.environ', {'OPENROUTER_API_KEY': 'test-router-key'}):
+                    self.assertEqual((await client.post(f'/evaluations/{run_id}/resume')).status_code, 409)
+
+        asyncio.run(scenario())
+
+
+if __name__ == '__main__':
+    unittest.main()

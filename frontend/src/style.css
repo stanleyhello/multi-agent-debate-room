@@ -22,4 +22,26 @@ article { background: white; border: 1px solid #dce0e4; padding: 22px; margin-to
 h2 { font-size: .9rem; margin: 0 0 12px; }
 .contribution { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .verdict { border-color: #7189ac; background: #f0f4fa; }
+.mode-switch { display: flex; gap: 8px; margin: 24px 0; flex-wrap: wrap; }
+.mode-switch button[aria-pressed="false"] { background: #e3e8ef; color: #263e64; }
+.evaluation-title { font-size: 1.2rem; margin-top: 28px; }
+.evaluation-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
+.evaluation-controls input { width: 100%; }
+select { display: block; font: inherit; width: 100%; background: white; border: 1px solid #bfc6cd; border-radius: 6px; padding: 12px; margin-top: 6px; color: inherit; }
+.saved-runs { margin-top: 28px; display: flex; align-items: end; gap: 12px; flex-wrap: wrap; }
+.saved-runs label { flex: 1; min-width: 220px; }
+.evaluation-actions { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+progress { width: 100%; accent-color: #263e64; }
+.table-scroll { overflow-x: auto; margin: 24px 0; }
+table { width: 100%; border-collapse: collapse; font-size: .85rem; }
+caption { text-align: left; font-weight: 650; padding-bottom: 12px; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #dce0e4; }
+details { border-top: 1px solid #dce0e4; padding: 14px 0; }
+summary { cursor: pointer; font-size: .9rem; font-weight: 600; }
+code { overflow-wrap: anywhere; }
+.comparison { margin: 24px 0; padding: 18px; border: 1px solid #b6c5db; border-radius: 8px; background: #f0f4fa; }
+.comparison-stats { display: flex; gap: 28px; flex-wrap: wrap; }
+.comparison-stats strong { font-size: 1.4rem; }
+.debate-turn { padding: 12px 0; border-top: 1px solid #dce0e4; }
+.debate-turn h3 { font-size: .85rem; overflow-wrap: anywhere; }
 @media (max-width: 480px) { main { margin-top: 28px; padding-inline: 16px; } article { padding: 16px; } }

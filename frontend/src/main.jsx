@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { FormControl, InputLabel, Select, TextField, MenuItem } from '@mui/material';
+import DebateControls from './DebateControls';
 import './style.css';
 import ProviderLogo from './ProviderLogo';
+import Evaluation from './Evaluation';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 
@@ -34,6 +35,7 @@ const JUDGE_PROMPT = [
 ].join(' ');
 
 function App() {
+  const [mode, setMode] = useState('debate');
   const [agentAModel, setAgentAModel] = useState('gpt-6-luna');
   const [agentBModel, setAgentBModel] = useState('gpt-6-luna');
   const [judgeModel, setJudgeModel] = useState('gpt-6-luna');
@@ -52,6 +54,9 @@ function App() {
   const active = useRef(false);
 
   const AVAILABLE_MODELS = [
+    { id: 'openrouter/qwen/qwen3.7-flash', label: 'Qwen3.7 Flash (OpenRouter)' },
+    { id: 'openrouter/openai/gpt-oss-20b', label: 'GPT-OSS-20B (OpenRouter)' },
+    { id: 'openrouter/meta-llama/llama-3.1-8b-instruct', label: 'Llama 3.1 8B Instruct (OpenRouter)' },
     { id: 'gpt-6-luna', label: 'GPT-6 Luna (OpenAI)' },
     { id: 'gpt-6-sol', label: 'GPT-6 Sol (OpenAI)' },
     { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (Anthropic)' },
@@ -144,107 +149,24 @@ function App() {
       <h1>Debate Room</h1>
       <p>Two opposing advocates. One independent judge.</p>
     </header>
+    <nav className="mode-switch" aria-label="App mode">
+      <button type="button" aria-pressed={mode === 'debate'} onClick={() => setMode('debate')}>Debate</button>
+      <button type="button" aria-pressed={mode === 'evaluation'} onClick={() => setMode('evaluation')}>MMLU Evaluation</button>
+    </nav>
+    {mode === 'evaluation' && <Evaluation models={AVAILABLE_MODELS} />}
+    <div hidden={mode !== 'debate'}>
     <form onSubmit={startDebate}>
       <label htmlFor="question">Question or proposition</label>
       <textarea id="question" value={question} onChange={e => setQuestion(e.target.value)}
         placeholder="Should cities make public transport free?" rows={4} maxLength={10000}
         required disabled={running} />
 
-      <div className="controls" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', marginTop: '1rem' }}>
-        <TextField
-          id="rounds"
-          label="Rounds"
-          type="number"
-          size="small"
-          inputProps={{ min: 1, max: 20, step: 1 }}
-          value={rounds}
-          onChange={e => setRounds(e.target.value)}
-          disabled={running}
-          sx={{ width: 120 }}
-        />
-
-        <TextField
-          id="wordLimit"
-          label="Word Limit"
-          type="number"
-          size="small"
-          inputProps={{ min: 50, max: 1000, step: 25 }}
-          value={argumentWordLimit}
-          onChange={e => setArgumentWordLimit(e.target.value)}
-          disabled={running}
-          sx={{ width: 150 }}
-        />
-
-        <FormControl size="small" disabled={running} sx={{ minWidth: 160 }}>
-          <InputLabel id="first-speaker-label">First Speaker</InputLabel>
-          <Select
-            labelId="first-speaker-label"
-            id="firstSpeaker"
-            value={firstSpeaker}
-            label="First Speaker"
-            onChange={e => setFirstSpeaker(e.target.value)}
-          >
-            <MenuItem value="Agent A">Agent A</MenuItem>
-            <MenuItem value="Agent B">Agent B</MenuItem>
-          </Select>
-        </FormControl>
-      </div>
-
-      <div className="controls" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', marginTop: '1rem' }}>
-        <FormControl size="small" disabled={running} sx={{ minWidth: 180, flex: 1 }}>
-          <InputLabel id="agent-a-model-label">Agent A Model</InputLabel>
-          <Select
-            labelId="agent-a-model-label"
-            id="agentAModel"
-            value={agentAModel}
-            label="Agent A Model"
-            onChange={e => setAgentAModel(e.target.value)}
-          >
-            {AVAILABLE_MODELS.map(m => <MenuItem key={m.id} value={m.id}>{m.label}</MenuItem>)}
-          </Select>
-        </FormControl>
-
-        <FormControl size="small" disabled={running} sx={{ minWidth: 180, flex: 1 }}>
-          <InputLabel id="agent-b-model-label">Agent B Model</InputLabel>
-          <Select
-            labelId="agent-b-model-label"
-            id="agentBModel"
-            value={agentBModel}
-            label="Agent B Model"
-            onChange={e => setAgentBModel(e.target.value)}
-          >
-            {AVAILABLE_MODELS.map(m => <MenuItem key={m.id} value={m.id}>{m.label}</MenuItem>)}
-          </Select>
-        </FormControl>
-
-        <FormControl size="small" disabled={running} sx={{ minWidth: 180, flex: 1 }}>
-          <InputLabel id="judge-model-label">Judge Model</InputLabel>
-          <Select
-            labelId="judge-model-label"
-            id="judgeModel"
-            value={judgeModel}
-            label="Judge Model"
-            onChange={e => setJudgeModel(e.target.value)}
-          >
-            {AVAILABLE_MODELS.map(m => <MenuItem key={m.id} value={m.id}>{m.label}</MenuItem>)}
-          </Select>
-        </FormControl>
-      </div>
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '0.75rem' }}>
-        <label htmlFor="customPromptA">Agent A Prompt
-          <textarea id="customPromptA" value={customAgentAPrompt} onChange={e => setCustomAgentAPrompt(e.target.value)}
-            placeholder="Defaults to affirmative advocate prompt..." rows={6} disabled={running} />
-        </label>
-        <label htmlFor="customPromptB">Agent B Prompt
-          <textarea id="customPromptB" value={customAgentBPrompt} onChange={e => setCustomAgentBPrompt(e.target.value)}
-            placeholder="Defaults to opposing advocate prompt..." rows={6} disabled={running} />
-        </label>
-        <label htmlFor="customPromptJudge">Judge Prompt
-          <textarea id="customPromptJudge" value={customJudgePrompt} onChange={e => setCustomAgentJudgePrompt(e.target.value)}
-            placeholder="Defaults to impartial judge prompt..." rows={6} disabled={running} />
-        </label>
-      </div>
+      <DebateControls models={AVAILABLE_MODELS} disabled={running}
+        value={{ rounds: rounds, argument_word_limit: argumentWordLimit, first_speaker: firstSpeaker, agent_a_model: agentAModel, agent_b_model: agentBModel, judge_model: judgeModel, custom_agent_a_prompt: customAgentAPrompt, custom_agent_b_prompt: customAgentBPrompt, custom_judge_prompt: customJudgePrompt }}
+        onChange={patch => {
+          const setters = { rounds: setRounds, argument_word_limit: setArgumentWordLimit, first_speaker: setFirstSpeaker, agent_a_model: setAgentAModel, agent_b_model: setAgentBModel, judge_model: setJudgeModel, custom_agent_a_prompt: setCustomAgentAPrompt, custom_agent_b_prompt: setCustomAgentBPrompt, custom_judge_prompt: setCustomAgentJudgePrompt };
+          Object.entries(patch).forEach(([key, value]) => setters[key](value));
+        }} />
 
       <div style={{ marginTop: '1rem' }}>
         <button type="submit" disabled={running || !question.trim()}>
@@ -286,6 +208,7 @@ function App() {
         );
       })}
     </section>
+    </div>
   </main>;
 }
 
