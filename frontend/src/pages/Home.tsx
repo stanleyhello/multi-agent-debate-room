@@ -21,7 +21,7 @@ function Home() {
         <Link className="page-button page-button-secondary" to="/contact">{home.heroSecondaryCta}</Link>
       </div>
       <section className="page-section">
-        <h1>{home.overviewTitle}</h1>
+        <h2>{home.overviewTitle}</h2>
         <p className="page-muted">{home.overviewSubtitle}</p>
         {home.offers.map((offer, index) => (
           <article key={`${offer.title}-${index}`}>
