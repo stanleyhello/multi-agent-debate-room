@@ -105,7 +105,7 @@ The original `/debate-room` demo remains independent. Both flows share the form,
 streaming hook, model defaults, and transcript components.
 
 Findings presents **Exploring Multi-Agent Debate**, an undergraduate manuscript
-with author credits, a 125–300-word abstract, Introduction, Materials and Methods,
+with author credits, an abstract placeholder, Introduction, Materials and Methods,
 Results, Discussion, and an annotated bibliography. Section links, a reporting-status
 table, and a responsive reading layout support manuscript navigation. Its content
 lives under `findings` in `frontend/src/content.json`. The evaluation protocol is
@@ -116,7 +116,8 @@ validated capabilities or measured findings.
 
 The debate page retains model selection, rounds, word limit, first speaker,
 custom prompts, streamed responses, provider badges, error reporting, and the
-judge verdict. Contact remains visible, but its form is explicitly disabled until
+judge verdict. The Contact navigation link is commented out. The `/contact`
+route remains accessible directly, but its form is explicitly disabled until
 Firebase is configured and submission is implemented.
 
 All page content shares the Debate Room's compact layout and muted palette
