@@ -263,7 +263,7 @@
         {
           "title": "Limitations",
           "paragraphs": [
-            "x",
+            "The application does not implement validated real-time fact checking. Agent agreement and judge verdicts are not independent verification of factual accuracy.",
             "y"
           ]
         },
