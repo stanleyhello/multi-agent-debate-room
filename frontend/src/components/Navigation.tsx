@@ -1,0 +1,29 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { Navbar, Nav, Container } from 'react-bootstrap';
+import content from '../content.json';
+
+function Navigation() {
+  return (
+    <Navbar aria-label="Main navigation" bg="dark" variant="dark" expand="lg" sticky="top" className="site-banner">
+      <Container>
+        <Navbar.Brand as={Link} to="/">{content.site.name}</Navbar.Brand>
+        <Navbar.Toggle aria-controls="basic-navbar-nav" />
+        <Navbar.Collapse id="basic-navbar-nav">
+          <Nav className="ms-auto align-items-lg-center">
+            <Nav.Link as={Link} to="/">{content.nav.home}</Nav.Link>
+            <Nav.Link as={Link} to="/debate-room">{content.nav.debateRoom}</Nav.Link>
+            <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.enhancedDebate}</Nav.Link>
+            <Nav.Link as={Link} to="/debate-archive">{content.nav.debateArchive}</Nav.Link>
+            <Nav.Link as={Link} to="/findings">{content.nav.findings}</Nav.Link>
+            <Nav.Link as={Link} to="/faq">{content.nav.faq}</Nav.Link>
+            {/* <Nav.Link as={Link} to="/contact">{content.nav.contact}</Nav.Link>
+            <Nav.Link as={Link} to="/about">{content.nav.about}</Nav.Link> */}
+          </Nav>
+        </Navbar.Collapse>
+      </Container>
+    </Navbar>
+  );
+}
+
+export default Navigation;

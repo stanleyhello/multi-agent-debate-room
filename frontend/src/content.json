@@ -1,0 +1,443 @@
+{
+  "site": {
+    "name": "Multi-Agent Debate Room",
+    "tagline": "Testing Arguing AI systems."
+  },
+  "nav": {
+    "home": "Home",
+    "debateRoom": " Demo ",
+    "enhancedDebate": "Enhanced Debate Room",
+    "debateArchive": "Debate Archive",
+    "findings": "Findings",
+    "faq": "FAQ",
+    "contact": "Contact",
+    "about": "About Us"
+  },
+  "debateArchive": {
+    "title": "Debate Archive",
+    "sectionTitle": "Sample Archived Debates",
+    "instructions": "Layout preview only. These sample names and dates do not represent saved debates. Update and Delete are disabled because archive storage is not connected. Update is intended to rename a debate only. Completed debates are not saved here.",
+    "updateLabel": "Update",
+    "deleteLabel": "Delete",
+    "samples": [
+      { "name": "Sample debate 01", "date": "2026-09-09" },
+      { "name": "Sample debate 02", "date": "2026-09-08" },
+      { "name": "Sample debate 03", "date": "2026-09-07" },
+      { "name": "Sample debate 04", "date": "2026-09-06" },
+      { "name": "Sample debate 05", "date": "2026-09-05" },
+      { "name": "Sample debate 06", "date": "2026-09-04" },
+      { "name": "Sample debate 07", "date": "2026-09-03" },
+      { "name": "Sample debate 08", "date": "2026-09-02" },
+      { "name": "Sample debate 09", "date": "2026-09-01" }
+    ]
+  },
+  "home": {
+    "heroTitle": "Welcome to our AI Debate Research Project",
+    "heroSubtitle": "Testing Arguing AI systems.",
+    "heroDemoCta": "Debate Room Demo",
+    "heroPrimaryCta": "Enhanced Debate Room",
+    "heroSecondaryCta": "Contact Us",
+    "heroCardTitle": "Hero Image or Business Symbol Area",
+    "heroCardText": "Placeholder for hero image",
+    "overviewTitle": "We wanted to learn about...",
+    "overviewSubtitle": "",
+    "offers": [
+       {
+        "title": "AI Software Engineering",
+        "text": " This system assigns opposing debate positions to distinct AI agents and lets them go head-to-head across multiple turns and rounds before an impartial LLM judge evaluates the proceedings, scores arguments, and selects a winner."
+      },
+      {
+        "title": "Debate Frameworks",
+        "text": " How Large Language Models (LLMs) engage in structured debate? "
+      },
+      {
+        "title": "Adversarial Dynamics",
+        "text": "Do adversarial multi-agent dynamics improve AI reasoning when dealing with complex, openended questions?"
+      }
+    ],
+    "ctaTitle": "Got Questions About this Project?",
+    "ctaSubtitle": "Or, buy us a coffee!",
+    "ctaButton": "Contact Us"
+  },
+  "about": {
+    "headerTitle": "About Us",
+    "headerSubtitle": "Learn more about our company, mission, and the team behind our success.",
+    "storyTitle": "Our Story",
+    "storyParagraph1": "Founded in 2010, our company has been dedicated to providing exceptional services to businesses of all sizes. What started as a small operation has grown into a trusted partner for hundreds of satisfied clients.",
+    "storyParagraph2": "Over the years, we've expanded our offerings, refined our processes, and built a team of experts committed to excellence. Our journey is marked by continuous innovation and a steadfast commitment to our clients' success.",
+    "photoTitle": "Company Photo",
+    "photoSubtitle": "Image placeholder",
+    "missionValuesTitle": "Our Mission & Values",
+    "missionTitle": "Mission",
+    "missionText": "To empower businesses with innovative solutions that drive growth, efficiency, and lasting success. We strive to be the trusted partner that helps our clients achieve their goals.",
+    "valuesTitle": "Values",
+    "valuesList": [
+      { "label": "Integrity", "text": "We operate with honesty and transparency" },
+      { "label": "Excellence", "text": "We pursue the highest standards" },
+      { "label": "Innovation", "text": "We embrace new ideas and technologies" },
+      { "label": "Collaboration", "text": "We work as partners with our clients" }
+    ],
+    "teamTitle": "Meet Our Team",
+    "teamSubtitle": "Our talented team of professionals dedicated to your success",
+    "team": [
+      {
+        "initials": "JD",
+        "name": "John Doe",
+        "role": "CEO & Founder",
+        "text": "With 20+ years of industry experience, John leads our vision and strategy."
+      },
+      {
+        "initials": "JS",
+        "name": "Jane Smith",
+        "role": "Chief Operations Officer",
+        "text": "Jane ensures operational excellence and client satisfaction across all projects."
+      },
+      {
+        "initials": "MB",
+        "name": "Mike Brown",
+        "role": "Head of Technology",
+        "text": "Mike drives innovation and oversees our technical solutions and development."
+      }
+    ]
+  },
+  "enhancedDebate": {
+    "configuration": {
+      "title": "Debate Configuration",
+      "description": "Choose a question, models, prompts, and debate settings. Start Debate opens the live room and sends one request to the existing debate API.",
+      "noticeTitle": "A three-step debate workflow",
+      "notice": "Configure the debate, watch the advocates and judge respond, then analyze the completed transcript. Starting another debate replaces the previous run. Refreshing or leaving this workflow resets its state and cancels any active browser request."
+    },
+    "room": {
+      "title": "Debate Room",
+      "description": "Watch each completed response arrive. Analysis becomes available after the debate finishes with a judge's verdict.",
+      "noVerdict": "The debate ended without a judge's verdict. Analysis is unavailable. Return to configuration to start a new debate."
+    },
+    "analysis": {
+      "title": "Debate Analysis",
+      "description": "A local summary of this completed debate, including all responses and the judge's verdict. No additional AI request is made.",
+      "tokenNote": "Missing usage is not treated as zero. Reported usage may exclude failed provider attempts.",
+      "limitations": "Word counts use whitespace-separated words and include the judge. A verdict is a model assessment, not a fact-check or a measured research finding. This summary does not populate the Findings page."
+    }
+  },
+  "findings": {
+    "headerTitle": "Exploring Multi-Agent Debate",
+    "authors": "Stanley He, Nathan Eave, Nicholas Park, Thane Thompson",
+    "manuscriptType": "Undergraduate Research Project • Multi-Agent Debate Room",
+    "headerSubtitle": "A manuscript in progress on structured argument, evidence quality, and AI-assisted decision-making.",
+    "dataNotice": "Research status: In-progress study with proposed evaluation. No aggregate research dataset is connected. Results are not yet available, and the hypotheses remain untested. The methods below describe a planned study, not a completed experiment.",
+    "contentsTitle": "Manuscript contents",
+    "abstract": {
+      "id": "findings-abstract",
+      "title": "Abstract",
+      "text": "X"
+    },
+    "introduction": {
+      "id": "findings-introduction",
+      "title": "Introduction",
+      "paragraphs": [
+        "As the information ecosystem grows more complex, students, researchers, policy analysts, and general decision-makers increasingly depend on AI for critical thinking, policy analysis, and strategic planning. How users encounter AI-generated information can shape both public discourse and individual decisions. Yet a standard single-prompt chat interface offers a static, single-source response rather than a visible exchange of competing explanations.",
+        "An individual LLM can produce factual hallucinations, reflect model-specific biases, or agree too readily with a user's assumptions. For questions about technology regulation, ethical dilemmas, or economic policy, a plausible answer may omit important trade-offs, logical weaknesses, and alternative solutions. Users need ways to evaluate evidence and uncover blind spots, not simply obtain another fluent summary."
+      ],
+      "literatureTitle": "Related literature and knowledge gap (from Annotateed bibliography)",
+      "literature": [
+        {
+          "referenceId": "reference-du",
+          "citation": "Du et al. (2024).",
+          "text": "Prior research demonstrates debate among multiple LLM instances over successive rounds as an approach to improving factuality and reasoning. This motivates structured rebuttal loops, but does not establish that every debate configuration or open-ended topic will benefit:"
+        },
+        {
+          "referenceId": "reference-smit",
+          "citation": "Smit et al. (2024).",
+          "text": "Comparisons of multi-agent debate strategies examine accuracy, computational cost, and sensitivity to configuration. These trade-offs motivate testing debate against a documented baseline rather than assuming that additional agents or rounds are inherently better:"
+        },
+        {
+          "referenceId": "reference-zhu",
+          "citation": "Zhu et al. (2024).",
+          "text": "PromptBench provides a unified framework for prompt construction, benchmark evaluation, and adversarial prompting. It informs the design of a repeatable evaluation workflow for this project:"
+        },
+        {
+          "referenceId": "reference-zheng",
+          "citation": "Zheng et al. (2023).",
+          "text": "Research on LLM-as-a-judge evaluation identifies concerns including position, verbosity, and self-enhancement bias. A judge's preference therefore needs independent validation rather than being treated as evidence of truth:"
+        }
+      ],
+      "objectivesTitle": "Research objective",
+      "objectives": "The project-specific knowledge gap is whether a configurable, user-facing debate room can provide more accurate and better-supported analysis than single-agent assistance under comparable conditions. Our objective is to orchestrate specialized opposing personas, structured turn-taking, and formal rebuttals in a transparent web interface. The broader design aims to add real-time claim verification and fallacy identification while allowing users to steer the topic and debate parameters. A judge selects the arguments it assesses as strongest, but that selection is not an independently verified answer."
+    },
+    "metrics": [
+      {
+        "label": "Evaluated debates",
+        "value": "Not available",
+        "description": "Number of completed debate runs scored against a documented evaluation dataset."
+      },
+      {
+        "label": "Accuracy change",
+        "value": "Not measured",
+        "description": "Percentage-point difference between debate and a single-agent baseline on the same factual benchmark questions."
+      },
+      {
+        "label": "Median latency",
+        "value": "Not measured",
+        "description": "Median seconds from submission through the judge's verdict across completed runs, including retries."
+      },
+      {
+        "label": "Mean token usage",
+        "value": "Not measured",
+        "description": "Mean total prompt and completion tokens across both advocates and the judge per completed debate."
+      }
+    ],
+    "hypothesesTitle": "Research hypotheses",
+    "hypothesesDescription": "These assertions describe questions to test with this application, not established benefits of AI debate.",
+    "evidenceLabel": "Evidence needed:",
+    "hypotheses": [
+      {
+        "title": "Debate may improve factual accuracy",
+        "assertion": "Opposing advocates may expose errors that a single-agent response leaves uncorrected.",
+        "evidenceNeeded": "Compare debate outcomes with single-agent responses on the same benchmark, document model and token budgets, and report uncertainty around the accuracy difference."
+      },
+      {
+        "title": "Model diversity may improve critique",
+        "assertion": "Advocates using different models may identify a wider range of reasoning weaknesses than advocates using the same model.",
+        "evidenceNeeded": "Compare mixed-model and same-model runs under matched conditions, using blinded assessments of reasoning quality and factual correctness."
+      },
+      {
+        "title": "Additional rounds may have diminishing returns",
+        "assertion": "More debate rounds may improve answer quality, but any gains may plateau while latency and token usage increase.",
+        "evidenceNeeded": "Repeat evaluations at multiple round counts and report quality, end-to-end latency, token usage, and failure rates together."
+      }
+    ],
+    "methods": {
+      "id": "findings-methodology",
+      "title": "Materials and Methods",
+      "status": "Proposed protocol. The dataset, sample size, exact model versions, scoring rubric, and execution environment must be finalized and archived before data collection; this draft is not yet a fully reproducible experimental record.",
+      "subsections": [
+        {
+          "title": "Materials and research environment",
+          "paragraphs": [
+            "The current prototype uses a React and TypeScript browser interface, a FastAPI backend, and remotely hosted LLMs. Two advocates alternate responses, followed by a separate judge call after all debate turns. Users select models, first speaker, custom prompts, 1–20 rounds, and an argument word limit. The word limit is a prompt instruction rather than a hard cutoff; it does not constrain the judge.",
+            "For replication, archive the source commit, dependency versions, operating system, browser, host CPU and memory, network conditions, provider endpoints, exact model identifiers, execution dates, and all supported generation settings. Save prompts, input questions, full transcripts, judge outputs, timings, usage records, retries, and failures in a versioned research dataset. The current in-memory workflow does not automatically create this dataset."
+          ]
+        },
+        {
+          "title": "Question selection and comparison conditions",
+          "paragraphs": [
+            "1",
+            "2"
+          ]
+        },
+        {
+          "title": "Experimental procedure and scoring",
+          "paragraphs": [
+            "1",
+            "2"
+          ]
+        },
+        {
+          "title": "Planned statistical analysis",
+          "paragraphs": [
+            "1",
+            "2"
+          ]
+        }
+      ]
+    },
+    "results": {
+      "id": "findings-results",
+      "title": "Results",
+      "text": "An aggregate research dataset is connected to this manuscript that is comprised of ## debates. Evaluated debates, wins and token summaries are available. Table 1 records reporting status only; it does not contain experimental observations.",
+      "tableCaption": "Table 1. Availability of planned research measures (not measured results).",
+      "columns": ["Measure", "Current status", "Definition"],
+      "note": "FUTURE ANALYSIS - statistical tests, confidence intervals, data trends, or empirical figures are reported because the required evaluation data are not available. An individual debate transcript or judge verdict is not an aggregate research finding."
+    },
+    "discussion": {
+      "id": "findings-discussion",
+      "title": "Discussion",
+      "subsections": [
+        {
+          "title": "Interpretation and relationship to prior work",
+          "paragraphs": [
+            "x",
+            "y"
+          ]
+        },
+        {
+          "title": "Limitations",
+          "paragraphs": [
+            "The application does not implement validated real-time fact checking. Agent agreement and judge verdicts are not independent verification of factual accuracy.",
+            "y"
+          ]
+        },
+        {
+          "title": "Significance and next steps",
+          "paragraphs": [
+            "x",
+            "y"
+          ]
+        }
+      ]
+    },
+    "references": {
+      "id": "findings-references",
+      "title": "Literature Cited / References",
+      "description": "Annotated bibliography: research informing the system design and proposed evaluation.",
+      "entries": [
+        {
+          "id": "reference-du",
+          "authors": "Du, Y., Li, S., Torralba, A., Tenenbaum, J. B., & Mordatch, I.",
+          "year": "2024",
+          "title": "Improving factuality and reasoning in language models through multiagent debate.",
+          "publication": "In Proceedings of the 41st International Conference on Machine Learning (Vol. 235, pp. 11733–11763). Proceedings of Machine Learning Research.",
+          "url": "https://proceedings.mlr.press/v235/du24e.html",
+          "annotation": "Demonstrates how multiple LLM instances debate proposed answers over successive rounds. Informs debate orchestration, agent prompts, and the proposed measurement of factual accuracy and reasoning."
+        },
+        {
+          "id": "reference-smit",
+          "authors": "Smit, A. P., Grinsztajn, N., Duckworth, P., Barrett, T. D., & Pretorius, A.",
+          "year": "2024",
+          "title": "Should we be going MAD? A look at multi-agent debate strategies for LLMs.",
+          "publication": "In Proceedings of the 41st International Conference on Machine Learning (Vol. 235, pp. 45883–45905). Proceedings of Machine Learning Research.",
+          "url": "https://proceedings.mlr.press/v235/smit24a.html",
+          "annotation": "Compares multi-agent debate and prompting strategies, evaluates accuracy against computational costs, and investigates sensitivity to configuration parameters. Its open-source evaluation code is relevant to designing controlled experiments."
+        },
+        {
+          "id": "reference-zhu",
+          "authors": "Zhu, K., Zhao, Q., Chen, H., Wang, J., & Xie, X.",
+          "year": "2024",
+          "title": "PromptBench: A unified library for evaluation of large language models.",
+          "publication": "Journal of Machine Learning Research, 25(254), 1–22.",
+          "url": "https://www.jmlr.org/papers/v25/24-0023.html",
+          "annotation": "Supports prompt construction, model evaluation, benchmark datasets, adversarial prompting, and analysis. Its architecture can inform the project's research infrastructure and repeatable evaluation workflow."
+        },
+        {
+          "id": "reference-zheng",
+          "authors": "Zheng, L., Chiang, W.-L., Sheng, Y., Zhuang, S., Wu, Z., Zhuang, Y., Lin, Z., Li, Z., Li, D., Xing, E. P., Zhang, H., Gonzalez, J. E., & Stoica, I.",
+          "year": "2023",
+          "title": "Judging LLM-as-a-judge with MT-Bench and Chatbot Arena.",
+          "publication": "[Preprint]. arXiv. Presented in the NeurIPS 2023 Datasets and Benchmarks Track.",
+          "url": "https://arxiv.org/abs/2306.05685",
+          "annotation": "Investigates judge reliability and biases associated with argument order, verbosity, and model identity. Informs proposed checks for position bias, verbosity bias, and self-enhancement bias when interpreting debate winners."
+        }
+      ]
+    },
+    "ctaTitle": "Explore a debate",
+    "ctaSubtitle": "Try model combinations and debate settings. Interactive runs do not automatically populate these research metrics.",
+    "ctaButton": "Open Debate Room"
+  },
+  "faq": {
+    "headerTitle": "Frequently Asked Questions",
+    "headerSubtitle": "Explore the Multi-Agent Debate Room: how it works, what you can investigate, and how to interpret AI-generated arguments.",
+    "costNotice": "The Multi-Agent Debate Room is free to use. There are no application fees, subscriptions, or payments required.",
+    "categories": [
+      {
+        "category": "About the Project",
+        "questions": [
+          {
+            "question": "What is the Multi-Agent Debate Room?",
+            "answer": "It is an undergraduate research application for exploring how large language models (LLMs) engage in structured debate. Two AI advocates take opposing positions and respond across multiple rounds, then a separate LLM judge evaluates the arguments and selects a winner. The project investigates whether this exchange can reveal assumptions, counterarguments, and trade-offs that a single AI response might miss."
+          },
+          {
+            "question": "Who is this application for?",
+            "answer": "Students, researchers, policy analysts, and anyone curious about AI reasoning can use the room to explore competing perspectives. It is a research and learning tool, not a consulting service or a substitute for independent research and professional advice."
+          },
+          {
+            "question": "Does it cost anything to use?",
+            "answer": "No. The application is free to use. You do not need to pay a fee, purchase a subscription, or provide payment details to explore the Multi-Agent Debate Room."
+          }
+        ]
+      },
+      {
+        "category": "Getting Started",
+        "questions": [
+          {
+            "question": "How do I start a debate?",
+            "answer": "Open the Enhanced Debate Room, enter a question or proposition, and configure the agents and debate settings. Select Start Debate to watch the responses in the live room. After a complete debate with a judge's verdict, select Analyze the Debate to review the transcript and run summary. The Demo offers a simpler, single-page version of the debate."
+          },
+          {
+            "question": "What debate settings can I change?",
+            "answer": "You can choose the models for both advocates and the judge, set which advocate speaks first, choose 1–20 rounds, customize prompts, and request an argument word limit. The word limit guides the advocates rather than cutting off their responses, and it does not apply to the judge. Changing one setting at a time can help you explore its effect on the discussion."
+          },
+          {
+            "question": "What makes a good debate question?",
+            "answer": "Choose a clear proposition with meaningful competing perspectives, such as whether a particular technology should be regulated or how a university should approach AI-assisted learning. Include relevant context and constraints, and avoid combining many unrelated questions. Do not include sensitive or confidential information in questions or prompts sent to AI providers."
+          }
+        ]
+      },
+      {
+        "category": "Understanding the Results",
+        "questions": [
+          {
+            "question": "How is the winner chosen?",
+            "answer": "After both advocates finish all debate rounds, a separate LLM judge evaluates their arguments and returns a verdict. This is the judge model's assessment of the debate, not proof that the winning position is correct. Model biases, speaker order, and persuasive wording can influence the decision."
+          },
+          {
+            "question": "Does the application fact-check every claim?",
+            "answer": "No. Structured debate can expose disagreements, but the current application does not provide validated real-time fact checking or systematic fallacy detection. Agents and the judge can make mistakes or share the same blind spots. Check important claims against trustworthy, independent sources before relying on them."
+          },
+          {
+            "question": "What does Debate Analysis show?",
+            "answer": "It shows the completed transcript, judge verdict, response count, word counts, and reported token usage for that run. The summary is generated locally without another AI request. Missing token usage is marked as unavailable rather than treated as zero. These summaries are not fact-checks or measured research findings."
+          }
+        ]
+      },
+      {
+        "category": "Research and Current Limitations",
+        "questions": [
+          {
+            "question": "Are my debates saved in the Debate Archive?",
+            "answer": "No. The Debate Archive currently displays sample entries, not saved debates. The enhanced workflow keeps its current run in memory while you move between configuration, the room, and analysis. Refreshing the page or leaving the workflow clears it, and starting another debate replaces it. The Demo also resets when you refresh or leave its page."
+          },
+          {
+            "question": "Has the project proved that multi-agent debate is better than a single AI?",
+            "answer": "Not yet. The Findings page presents the research manuscript, untested hypotheses, a proposed evaluation protocol, and related literature. No aggregate evaluation dataset is connected, and interactive debates do not automatically update the manuscript. Demonstrating an improvement requires controlled comparisons with single-agent responses and independent evidence checks."
+          },
+          {
+            "question": "What if a debate fails or has no judge verdict?",
+            "answer": "Read the error or status message in the debate room. Provider rate limits, quotas, connection problems, or model errors can interrupt a run. Completed responses remain visible after a failure, but an incomplete debate does not proceed to judging. Analysis requires a completed debate with a verdict. Return to configuration to try again, noting that a new debate replaces the previous run."
+          }
+        ]
+      }
+    ],
+    "ctaTitle": "Ready to Explore Multi-Agent Debate?",
+    "ctaSubtitle": "Bring a question, configure opposing advocates, and examine how their arguments develop. The application is free to use.",
+    "ctaButton": "Open Enhanced Debate Room"
+  },
+  "contact": {
+    "headerTitle": "Contact Us",
+    "headerSubtitle": "Get in touch with us. We'd love to hear from you!",
+    "info": {
+      "title": "Contact Information",
+      "addressLabel": "Address",
+      "phoneLabel": "Phone",
+      "emailLabel": "Email",
+      "hoursLabel": "Business Hours",
+      "addressLines": ["123 Business Street", "Suite 456", "City, State 12345"],
+      "addressSingleLine": "123 Business St, City, State 12345",
+      "phone": "(555) 123-4567",
+      "email": "info@business.com",
+      "hoursLines": ["Monday - Friday: 9:00 AM - 6:00 PM", "Saturday: 10:00 AM - 4:00 PM", "Sunday: Closed"]
+    },
+    "form": {
+      "title": "Send Us a Message",
+      "nameLabel": "Name *",
+      "emailLabel": "Email *",
+      "phoneLabel": "Phone",
+      "subjectLabel": "Subject *",
+      "messageLabel": "Message *",
+      "namePlaceholder": "Your name",
+      "emailPlaceholder": "your.email@example.com",
+      "phonePlaceholder": "(555) 123-4567",
+      "subjectPlaceholder": "How can we help?",
+      "messagePlaceholder": "Tell us more about your inquiry...",
+      "send": "Send Message",
+      "sending": "Sending...",
+      "success": "Thank you for your message! We will get back to you soon.",
+      "error": "There was an error submitting your message. Please try again or contact us directly.",
+      "unavailable": "Contact submission is disabled until Firebase is configured. No messages will be sent or saved."
+    }
+  },
+  "footer": {
+    "quickLinks": "Quick Links",
+    "contactInfo": "Contact Info",
+    "rights": "All rights reserved."
+  }
+}
