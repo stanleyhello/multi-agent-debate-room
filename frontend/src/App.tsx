@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
 import Home from './pages/Home';
 import About from './pages/About';
@@ -12,6 +12,7 @@ import DebateArchive from './pages/DebateArchive';
 import FAQ from './pages/FAQ';
 import Contact from './pages/Contact';
 import DebateRoom from './pages/DebateRoom-02-Eave';
+import Login from './pages/Login';
 
 function LegacyRouteRedirect() {
   const { pathname, search, hash } = useLocation();
@@ -23,6 +24,10 @@ function LegacyRouteRedirect() {
   return <Navigate to={{ pathname: destination, search, hash }} replace />;
 }
 
+function RequireAuth() {
+  return localStorage.getItem('authed') ? <Outlet /> : <Navigate to="/login" replace />;
+}
+
 function App() {
   return (
     <Router>
@@ -30,6 +35,8 @@ function App() {
         <Route path="/en/*" element={<LegacyRouteRedirect />} />
         <Route path="/es/*" element={<LegacyRouteRedirect />} />
         <Route path="/" element={<Layout />}>
+          <Route path="login" element={<Login />} />
+          <Route element={<RequireAuth />}>
           <Route index element={<Home />} />
           <Route path="debate-room" element={<DebateRoom />} />
           <Route path="about" element={<About />} />
@@ -47,6 +54,7 @@ function App() {
           <Route path="faq" element={<FAQ />} />
           <Route path="contact" element={<Contact />} />
           <Route path="*" element={<Navigate to="/" replace />} />
+          </Route>
         </Route>
       </Routes>
     </Router>

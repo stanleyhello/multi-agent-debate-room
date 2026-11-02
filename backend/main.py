@@ -61,6 +61,16 @@ app.add_middleware(
 def health():
     return {"status": "ok"}
 
+class LoginRequest(BaseModel):
+    pin: str = Field(max_length=32)
+
+@app.post("/login")
+def login(request: LoginRequest):
+    site_pin = os.getenv("SITE_PIN", "")
+    if not site_pin or request.pin != site_pin:
+        raise HTTPException(status_code=401, detail="Incorrect PIN.")
+    return {"status": "ok"}
+
 class DebateRequest(BaseModel):
     question: str = Field(min_length=1, max_length=10000)
     rounds: int = Field(default=3, ge=1, le=20, strict=True)
