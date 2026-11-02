@@ -1,7 +1,10 @@
 """SQL for persisting debate runs. Persistence is best-effort: if saving to the DB fails it is logged, but not raised."""
+import asyncio
 import logging
+from decimal import Decimal
 
 logger = logging.getLogger("uvicorn.error")
+WRITE_TIMEOUT = 5  # seconds; a slow DB must not stall the live debate
 
 
 async def insert_question(conn, question_text):
@@ -31,6 +34,17 @@ async def insert_run_agent(conn, run_id, agent_id, label, side, speaking_order):
         "INSERT INTO debate_run_agent (run_id, agent_id, participant_label, assigned_side, speaking_order) "
         "VALUES ($1, $2, $3, $4, $5) RETURNING run_agent_id",
         run_id, agent_id, label, side, speaking_order,
+    )
+
+
+async def insert_message(conn, run_id, run_agent_id, round_number, sequence_number, message_type,
+                         message_data, input_tokens, output_tokens, latency_ms, cost_usd):
+    return await conn.fetchval(
+        "INSERT INTO debate_message (run_id, run_agent_id, round_number, sequence_number, message_type, "
+        "message_data, input_tokens, output_tokens, latency_ms, cost_usd) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING message_id",
+        run_id, run_agent_id, round_number, sequence_number, message_type,
+        message_data, input_tokens, output_tokens, latency_ms, cost_usd,
     )
 
 
@@ -75,4 +89,31 @@ async def finish_run(pool, run_id, status):
         return True
     except Exception as error:
         logger.warning("Could not persist debate %s status (%s).", status, type(error).__name__)
+        return False
+
+
+async def save_message(pool, run, item, sequence, message_type, provider):
+    """Save one finished debater turn (a "message" stream event). Returns True if written."""
+    if pool is None or run is None:
+        return False
+    usage = item.get("usage") or {}
+    cost = usage.get("cost_usd")
+    data = {
+        "role": "debater",
+        "message": {"content": item["content"]},
+        "generation": {"provider": provider, "model": item["model"]},
+        "metadata": {"source": "app", "speaker": item["speaker"]},
+    }
+    try:
+        async def write():
+            async with pool.acquire() as conn:
+                await insert_message(
+                    conn, run["run_id"], run["run_agents"].get(item["speaker"]), item["round"], sequence,
+                    message_type, data, usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                    usage.get("latency_ms"), None if cost is None else Decimal(str(cost)),
+                )
+        await asyncio.wait_for(write(), WRITE_TIMEOUT)
+        return True
+    except Exception as error:
+        logger.warning("Could not persist debate message %s (%s).", sequence, type(error).__name__)
         return False

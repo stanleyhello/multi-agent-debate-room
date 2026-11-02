@@ -150,6 +150,35 @@ class DebateTest(unittest.TestCase):
         self.assertNotIn('saved', [e['type'] for e in events])
         self.assertEqual(finish.await_args.args[1:], (9, 'failed'))
 
+    def test_messages_saved_in_order_without_judge(self):
+        save = AsyncMock(return_value=True)
+        events = self._saved_events(start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                                    finish_run=AsyncMock(return_value=True), save_message=save)
+        self.assertEqual(save.await_count, 2)  # 1 round x 2 debaters; judge is skipped
+        calls = [c.args for c in save.await_args_list]
+        self.assertEqual([c[3] for c in calls], [1, 2])  # sequence
+        self.assertEqual([c[2]['speaker'] for c in calls], ['Agent A', 'Agent B'])
+        self.assertEqual([c[4] for c in calls], ['opening', 'opening'])  # 1-round debate
+        self.assertEqual(events[-1]['type'], 'done')
+
+    def test_save_message_failure_does_not_change_stream(self):
+        events = self._saved_events(start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                                    finish_run=AsyncMock(return_value=True), save_message=AsyncMock(return_value=False))
+        self.assertEqual([e['type'] for e in events if e['type'] == 'message'], ['message'] * 3)
+        self.assertEqual([e['type'] for e in events[-2:]], ['saved', 'done'])
+
+    def test_save_message_logs_and_swallows_db_error(self):
+        from db import debates
+        conn = AsyncMock()
+        conn.fetchval.side_effect = RuntimeError('boom')
+        acquire = AsyncMock()
+        acquire.__aenter__.return_value = conn
+        pool = SimpleNamespace(acquire=lambda: acquire)
+        item = {'speaker': 'Agent A', 'round': 1, 'content': 'x', 'model': 'm', 'usage': {'cost_usd': 0.001}}
+        run = {'run_id': 1, 'run_agents': {'Agent A': 5}}
+        self.assertFalse(asyncio.run(debates.save_message(pool, run, item, 1, 'opening', 'openai')))
+        self.assertFalse(asyncio.run(debates.save_message(None, run, item, 1, 'opening', 'openai')))
+
     def test_completion_request_and_response_contract(self):
         result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Full argument'))],
                                  usage=SimpleNamespace(prompt_tokens=3, completion_tokens=4, total_tokens=7))
