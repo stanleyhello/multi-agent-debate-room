@@ -57,10 +57,13 @@ async def init_conn(conn):
 async def lifespan(app: FastAPI):
     app.state.pool = None
     url = os.getenv("DATABASE_URL", "").strip()
+    #template url is put_your_database_url_here, so if it starts with put_your_ then we know it wasn't updated
     if not url or url.startswith("put_your_"):
         logger.warning("DATABASE_URL is not set; database endpoints will return 503.")
     else:
         try:
+            #create a pool of DB connections when the app starts up. this makes it so we won't have to wait for connections
+            #to spin up individually later on
             app.state.pool = await asyncpg.create_pool(url, min_size=1, max_size=5, init=init_conn)
         except Exception as error:
             logger.warning("Could not create database pool (%s); database endpoints will return 503.", type(error).__name__)
