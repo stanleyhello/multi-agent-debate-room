@@ -115,6 +115,8 @@ async def save_message(pool, run, item, sequence, message_type, provider):
         "generation": {"provider": provider, "model": item["model"]},
         "metadata": {"source": "app", "speaker": item["speaker"]},
     }
+    if item.get("request"):
+        data["request"] = {"system": item["request"]["system"]}  # the exact system prompt sent to the model
     try:
         async def write():
             async with pool.acquire() as conn:
@@ -154,3 +156,73 @@ async def save_judgment(pool, run, item, winner_label, judge_prompt, position_or
     except Exception as error:
         logger.warning("Could not persist debate judgment (%s).", type(error).__name__)
         return False
+
+
+# ---- Read queries for the archive (read-only; errors propagate to the get_conn dependency) ----
+
+RUN_COLUMNS = (
+    "r.run_id, q.question_text, r.status, r.started_at, r.completed_at, r.round_count, "
+    "CASE WHEN r.metadata->>'source' = 'app' THEN 'app' ELSE 'research' END AS source"
+)
+LATEST_JUDGMENT = (  # most recent judgment per run (there is no UNIQUE on judgment.run_id)
+    "LEFT JOIN LATERAL (SELECT * FROM judgment WHERE run_id = r.run_id "
+    "ORDER BY created_at DESC, judgment_id DESC LIMIT 1) j ON true "
+    "LEFT JOIN debate_run_agent w ON w.run_agent_id = j.winner_run_agent_id"
+)
+
+
+async def fetch_participants(conn, run_ids):
+    """Participants for the given runs, as {run_id: [dict, ...]} in speaking order."""
+    rows = await conn.fetch(
+        "SELECT ra.run_id, ra.participant_label AS label, a.model, a.provider, ra.assigned_side "
+        "FROM debate_run_agent ra JOIN agent a ON a.agent_id = ra.agent_id "
+        "WHERE ra.run_id = ANY($1::bigint[]) ORDER BY ra.run_id, ra.speaking_order, ra.run_agent_id",
+        run_ids,
+    )
+    grouped = {run_id: [] for run_id in run_ids}
+    for row in rows:
+        grouped[row["run_id"]].append({k: v for k, v in row.items() if k != "run_id"})
+    return grouped
+
+
+async def list_runs(conn, limit, offset):
+    """One page of runs, newest first. winner is the latest judgment's winner label (None if none/tie)."""
+    runs = await conn.fetch(
+        f"SELECT {RUN_COLUMNS}, w.participant_label AS winner "
+        f"FROM debate_run r JOIN question q ON q.question_id = r.question_id {LATEST_JUDGMENT} "
+        "ORDER BY r.started_at DESC NULLS LAST, r.run_id DESC LIMIT $1 OFFSET $2",
+        limit, offset,
+    )
+    participants = await fetch_participants(conn, [r["run_id"] for r in runs]) if runs else {}
+    return [{**r, "participants": participants[r["run_id"]]} for r in runs]
+
+
+async def get_run_detail(conn, run_id):
+    """Run metadata, participants, messages (by sequence_number) and latest judgment. None if no such run."""
+    run = await conn.fetchrow(
+        f"SELECT {RUN_COLUMNS} FROM debate_run r JOIN question q ON q.question_id = r.question_id "
+        "WHERE r.run_id = $1",
+        run_id,
+    )
+    if run is None:
+        return None
+    participants = await fetch_participants(conn, [run_id])
+    messages = await conn.fetch(
+        "SELECT m.round_number, m.sequence_number, m.message_type, "
+        "COALESCE(ra.participant_label, m.message_data #>> '{metadata,speaker}') AS speaker, "
+        "m.message_data #>> '{message,content}' AS content, "
+        "m.message_data #>> '{generation,model}' AS model, "
+        "m.message_data #>> '{request,system}' AS system_prompt, "
+        "m.input_tokens, m.output_tokens, m.latency_ms, m.cost_usd "
+        "FROM debate_message m LEFT JOIN debate_run_agent ra ON ra.run_agent_id = m.run_agent_id "
+        "WHERE m.run_id = $1 ORDER BY m.sequence_number",
+        run_id,
+    )
+    judgment = await conn.fetchrow(
+        "SELECT w.participant_label AS winner, j.reasoning, j.judge_model, j.position_order, j.confidence, j.judge_prompt "
+        "FROM debate_run r " + LATEST_JUDGMENT.replace("LEFT JOIN LATERAL", "JOIN LATERAL", 1) +
+        " WHERE r.run_id = $1",
+        run_id,
+    )
+    return {**run, "participants": participants[run_id], "messages": [dict(m) for m in messages],
+            "judgment": dict(judgment) if judgment else None}
