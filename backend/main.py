@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import asyncpg
 import litellm
@@ -298,6 +299,14 @@ async def stream_debate(request: DebateRequest):
 def provider_for(model):
     return "anthropic" if model.startswith("claude") else "gemini" if model.startswith("gemini/") else "openai"
 
+def parse_verdict(text):
+    """Return "A", "B", "tie" or "unparsed" from a judge reply that starts with 'Verdict: ...'."""
+    match = re.match(r"\W*verdict\W*(agent\s*a|agent\s*b|tie)\b", text, re.IGNORECASE)
+    if not match:
+        return "unparsed"
+    word = match.group(1).lower()
+    return "tie" if word == "tie" else word[-1].upper()
+
 def message_type_for(round_number, rounds):
     return "opening" if round_number == 1 else "closing" if round_number == rounds else "rebuttal"
 
@@ -322,6 +331,10 @@ async def run_debate(request: DebateRequest):
                 sequence += 1
                 await debates.save_message(pool, run, item, sequence, message_type_for(item["round"], request.rounds),
                                            provider_for(item["model"]))
+            elif item["type"] == "message":  # the judge's verdict, saved before the run is marked completed
+                position_order = "A_then_B" if request.first_speaker == "Agent A" else "B_then_A"
+                await debates.save_judgment(pool, run, item, parse_verdict(item["content"]), request.custom_judge_prompt,
+                                            position_order, provider_for(item["model"]))
             if chunk == event("done"):
                 saved = await debates.finish_run(pool, run_id, "completed")
                 finalized = True

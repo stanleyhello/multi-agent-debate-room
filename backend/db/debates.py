@@ -14,10 +14,10 @@ async def insert_question(conn, question_text):
     )
 
 
-async def insert_agent(conn, name, provider, model):
+async def insert_agent(conn, name, provider, model, role="debater"):
     return await conn.fetchval(
-        "INSERT INTO agent (name, provider, model) VALUES ($1, $2, $3) RETURNING agent_id",
-        name, provider, model,
+        "INSERT INTO agent (name, provider, model, role) VALUES ($1, $2, $3, $4) RETURNING agent_id",
+        name, provider, model, role,
     )
 
 
@@ -45,6 +45,17 @@ async def insert_message(conn, run_id, run_agent_id, round_number, sequence_numb
         "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING message_id",
         run_id, run_agent_id, round_number, sequence_number, message_type,
         message_data, input_tokens, output_tokens, latency_ms, cost_usd,
+    )
+
+
+async def insert_judgment(conn, run_id, judge_agent_id, judge_model, judge_prompt, winner_run_agent_id,
+                          reasoning, position_order, evaluation, judge_configuration):
+    return await conn.fetchval(
+        "INSERT INTO judgment (run_id, judge_agent_id, judge_model, judge_prompt, winner_run_agent_id, "
+        "reasoning, position_order, evaluation, judge_configuration) "
+        "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING judgment_id",
+        run_id, judge_agent_id, judge_model, judge_prompt, winner_run_agent_id,
+        reasoning, position_order, evaluation, judge_configuration,
     )
 
 
@@ -116,4 +127,30 @@ async def save_message(pool, run, item, sequence, message_type, provider):
         return True
     except Exception as error:
         logger.warning("Could not persist debate message %s (%s).", sequence, type(error).__name__)
+        return False
+
+
+async def save_judgment(pool, run, item, winner_label, judge_prompt, position_order, provider):
+    """Save the judge's verdict (the Judge "message" event) with its own agent row. Returns True if written.
+
+    winner_label: "A", "B", "tie" or "unparsed". Only A/B map to a winner; otherwise winner_run_agent_id is NULL.
+    """
+    if pool is None or run is None:
+        return False
+    winner = run["run_agents"].get(f"Agent {winner_label}") if winner_label in ("A", "B") else None
+    evaluation = {"winner_label": winner_label, "usage": item.get("usage") or {}}
+    configuration = {"provider": provider, "model": item["model"]}
+    try:
+        async def write():
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    judge_id = await insert_agent(conn, "Judge", provider, item["model"], role="judge")
+                    await insert_judgment(
+                        conn, run["run_id"], judge_id, item["model"], judge_prompt, winner,
+                        item["content"], position_order, evaluation, configuration,
+                    )
+        await asyncio.wait_for(write(), WRITE_TIMEOUT)
+        return True
+    except Exception as error:
+        logger.warning("Could not persist debate judgment (%s).", type(error).__name__)
         return False

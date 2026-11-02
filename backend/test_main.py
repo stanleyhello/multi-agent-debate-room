@@ -2,7 +2,7 @@ import asyncio
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import litellm
 from fastapi.testclient import TestClient
@@ -178,6 +178,46 @@ class DebateTest(unittest.TestCase):
         run = {'run_id': 1, 'run_agents': {'Agent A': 5}}
         self.assertFalse(asyncio.run(debates.save_message(pool, run, item, 1, 'opening', 'openai')))
         self.assertFalse(asyncio.run(debates.save_message(None, run, item, 1, 'opening', 'openai')))
+
+    def test_judgment_saved_once_before_run_completed(self):
+        order = []
+        save = AsyncMock(side_effect=lambda *a: order.append('judgment') or True)
+        finish = AsyncMock(side_effect=lambda *a: order.append('finish') or True)
+        completion = AsyncMock(return_value=('Verdict: Agent B\nBecause.', {}))
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', completion), \
+                patch.multiple('main.debates', start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                               finish_run=finish, save_message=AsyncMock(), save_judgment=save):
+            self.client.post('/debate', json={'question': 'Test', 'rounds': 1, 'first_speaker': 'Agent B'})
+        self.assertEqual(order, ['judgment', 'finish'])
+        args = save.await_args.args
+        self.assertEqual((args[2]['speaker'], args[3], args[5]), ('Judge', 'B', 'B_then_A'))
+
+    def test_parse_verdict(self):
+        from main import parse_verdict
+        for text, expected in (('Verdict: Agent A\nwhy', 'A'), ('**Verdict: Agent B**', 'B'), ('verdict: tie', 'tie'),
+                               ('Verdict: Agent C', 'unparsed'), ('Agent A wins', 'unparsed'), ('', 'unparsed')):
+            self.assertEqual(parse_verdict(text), expected, text)
+
+    def test_save_judgment_winner_mapping_and_failure(self):
+        from db import debates
+        conn = MagicMock()
+        conn.fetchval = AsyncMock(return_value=11)
+        conn.transaction.return_value.__aenter__ = AsyncMock()
+        conn.transaction.return_value.__aexit__ = AsyncMock(return_value=False)
+        acquire = MagicMock()
+        acquire.__aenter__ = AsyncMock(return_value=conn)
+        acquire.__aexit__ = AsyncMock(return_value=False)
+        pool = SimpleNamespace(acquire=lambda: acquire)
+        run = {'run_id': 1, 'run_agents': {'Agent A': 5, 'Agent B': 6}}
+        item = {'content': 'Verdict: x', 'model': 'm', 'usage': {}}
+        for label, winner in (('A', 5), ('B', 6), ('tie', None), ('unparsed', None)):
+            conn.fetchval.reset_mock()
+            self.assertTrue(asyncio.run(debates.save_judgment(pool, run, item, label, 'p', 'A_then_B', 'openai')))
+            self.assertEqual(conn.fetchval.await_args_list[0].args[-1], 'judge')  # judge agent row, role 'judge'
+            self.assertEqual(conn.fetchval.await_args_list[1].args[5], winner)
+        conn.fetchval.side_effect = RuntimeError('boom')
+        self.assertFalse(asyncio.run(debates.save_judgment(pool, run, item, 'A', 'p', 'A_then_B', 'openai')))
+        self.assertFalse(asyncio.run(debates.save_judgment(None, run, item, 'A', 'p', 'A_then_B', 'openai')))
 
     def test_completion_request_and_response_contract(self):
         result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Full argument'))],
