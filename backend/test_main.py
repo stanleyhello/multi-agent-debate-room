@@ -119,6 +119,37 @@ class DebateTest(unittest.TestCase):
         self.assertEqual(events[-1]['type'], 'error')
         self.assertIn('billing', events[-1]['message'])
 
+    def _saved_events(self, **debates_patch):
+        completion = AsyncMock(return_value=('Argument', {}))
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', completion), \
+                patch.multiple('main.debates', **debates_patch):
+            response = self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
+        return [json.loads(line) for line in response.text.splitlines()]
+
+    def test_saved_event_ok_before_done(self):
+        finish = AsyncMock(return_value=True)
+        events = self._saved_events(start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}), finish_run=finish)
+        self.assertEqual([e['type'] for e in events[-2:]], ['saved', 'done'])
+        self.assertIs(events[-2]['ok'], True)
+        finish.assert_awaited_once()
+        self.assertEqual(finish.await_args.args[1:], (7, 'completed'))
+
+    def test_saved_event_not_ok_without_database(self):
+        events = self._saved_events(start_run=AsyncMock(return_value=None), finish_run=AsyncMock(return_value=False))
+        self.assertEqual([e['type'] for e in events[-2:]], ['saved', 'done'])
+        self.assertIs(events[-2]['ok'], False)
+
+    def test_failed_debate_marks_run_failed_without_saved_event(self):
+        error = litellm.RateLimitError(message='quota', model='gpt-6-luna', llm_provider='openai')
+        error.code = 'insufficient_quota'
+        finish = AsyncMock(return_value=True)
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', AsyncMock(side_effect=error)), \
+                patch.multiple('main.debates', start_run=AsyncMock(return_value={'run_id': 9, 'run_agents': {}}), finish_run=finish):
+            response = self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
+        events = [json.loads(line) for line in response.text.splitlines()]
+        self.assertNotIn('saved', [e['type'] for e in events])
+        self.assertEqual(finish.await_args.args[1:], (9, 'failed'))
+
     def test_completion_request_and_response_contract(self):
         result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Full argument'))],
                                  usage=SimpleNamespace(prompt_tokens=3, completion_tokens=4, total_tokens=7))

@@ -13,6 +13,8 @@ from litellm import acompletion
 from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
+from db import debates
+
 ALLOWED_MODELS = {
     "gpt-6-luna",
     "gpt-6-sol",
@@ -179,7 +181,7 @@ async def complete(model, instructions, transcript, **settings):
 
     return content, usage
 
-async def run_debate(request: DebateRequest):
+async def stream_debate(request: DebateRequest):
     question = request.question
     rounds = request.rounds
     agent_a_model = request.agent_a_model
@@ -279,6 +281,34 @@ async def run_debate(request: DebateRequest):
         yield event("message", speaker=speaker, round=round_number, content=content, usage=usage, model=turn_model)
         transcript += f"\nRound {round_number} — {speaker}:\n{content}\n"
     yield event("done")
+
+
+def provider_for(model):
+    return "anthropic" if model.startswith("claude") else "gemini" if model.startswith("gemini/") else "openai"
+
+async def run_debate(request: DebateRequest):
+    """Stream the debate and record its run lifecycle in the DB (best-effort)."""
+    pool = getattr(app.state, "pool", None)
+    models = {"Agent A": request.agent_a_model, "Agent B": request.agent_b_model}
+    order = ["Agent A", "Agent B"] if request.first_speaker == "Agent A" else ["Agent B", "Agent A"]
+    participants = [
+        {"label": label, "provider": provider_for(models[label]), "model": models[label],
+         "side": "for" if label == "Agent A" else "against", "speaking_order": i}
+        for i, label in enumerate(order, start=1)
+    ]
+    run = await debates.start_run(pool, request.question, request.rounds, participants)
+    run_id = run["run_id"] if run else None
+    finalized = False  # True once the final status has been written
+    try:
+        async for chunk in stream_debate(request):
+            if chunk == event("done"):
+                saved = await debates.finish_run(pool, run_id, "completed")
+                finalized = True
+                yield event("saved", ok=saved)
+            yield chunk
+    finally:
+        if not finalized:  # error or client disconnect before "done"
+            await debates.finish_run(pool, run_id, "failed")
 
 
 @app.post("/debate")

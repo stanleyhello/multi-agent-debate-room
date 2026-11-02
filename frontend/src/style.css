@@ -108,3 +108,22 @@ body { font-family: sans-serif; }
 }
 @media (max-width: 991.98px) { .findings-manuscript [id] { scroll-margin-top: 20rem; } }
 @media (max-width: 480px) { .app-page { margin-top: 28px; padding-inline: 16px; } .app-page article, .app-page .page-faq { padding: 16px; } }
+
+/* Save-status banner */
+.app-page .save-banner { position: relative; display: flex; align-items: center; gap: 14px; margin-top: 16px; padding: 14px 18px; border: 2px solid; border-radius: 8px; font-weight: 600; }
+.app-page .save-banner-success { border-color: #1e6b2b; background: #e6f4e8; color: #10431c; }
+.app-page .save-banner-failure { border-color: #972b20; background: #fff0ee; color: #972b20; }
+.app-page .save-banner-icon { width: 44px; height: 44px; flex: none; }
+.app-page .save-banner-circle, .app-page .save-banner-mark { stroke: currentColor; stroke-dasharray: 150; stroke-dashoffset: 150; animation: save-draw .6s ease-out forwards; }
+.app-page .save-banner-mark { stroke-dasharray: 50; stroke-dashoffset: 50; animation-delay: .5s; animation-duration: .4s; }
+.app-page .save-confetti { position: absolute; left: 40px; top: 50%; width: 0; height: 0; pointer-events: none; }
+.app-page .save-confetti span { position: absolute; width: 7px; height: 7px; border-radius: 2px; opacity: 0; animation: save-pop .8s ease-out .85s forwards; }
+@keyframes save-draw { to { stroke-dashoffset: 0; } }
+@keyframes save-pop {
+  0% { opacity: 1; transform: rotate(var(--angle)) translateY(0) scale(1); }
+  100% { opacity: 0; transform: rotate(var(--angle)) translateY(-46px) scale(.4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-page .save-banner-circle, .app-page .save-banner-mark { animation: none; stroke-dashoffset: 0; }
+  .app-page .save-confetti { display: none; }
+}
