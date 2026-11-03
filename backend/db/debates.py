@@ -1,3 +1,10 @@
+#
+# Generative AI Code Citation
+# This code was generated with the help of Claude Code.  
+# These transcripts (availabile in docs/genai_prompts/task_101_claude_prompts.md and
+# docs/genai_prompts/task_102_103_claude_prompts.md documents the GenAI interaction that led to my code.
+# 
+
 """SQL for persisting debate runs. Persistence is best-effort: if saving to the DB fails it is logged, but not raised."""
 import asyncio
 import logging

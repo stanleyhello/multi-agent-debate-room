@@ -1,3 +1,10 @@
+#
+# Generative AI Code Citation
+# This code was generated with the help of Claude Code.  
+# These transcripts (availabile in ddocs/genai_prompts/task_83_claude_prompts.md, 
+# docs/genai_prompts/task_101_claude_prompts.md, docs/genai_prompts/task_102_103_claude_prompts.md,
+# and docs/genai_prompts/task_86_claude_prompts.md) documents the GenAI interaction that led to my code.
+# 
 import asyncio
 import json
 import logging
