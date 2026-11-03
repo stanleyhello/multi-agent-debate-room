@@ -27,6 +27,25 @@ class HealthTest(unittest.TestCase):
         self.assertNotIn('access-control-allow-origin', self.client.get('/health', headers={'Origin': 'https://example.com'}).headers)
 
 
+class LoginTest(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(app)
+
+    def test_correct_pin(self):
+        with patch.dict('os.environ', {'SITE_PIN': '123456'}):
+            #logging in with a valid pin should return a 200 response
+            self.assertEqual(self.client.post('/login', json={'pin': '123456'}).status_code, 200)
+
+    def test_wrong_or_unset_pin(self):
+        with patch.dict('os.environ', {'SITE_PIN': '123456'}):
+            #logging in with an invalid pin should return a 401 response
+            self.assertEqual(self.client.post('/login', json={'pin': '000000'}).status_code, 401)
+        with patch.dict('os.environ', {'SITE_PIN': ''}):
+            #if the pin is not set (then something went wrong). 
+            #should return a 401 response still though since the user is unauthenticated.
+            self.assertEqual(self.client.post('/login', json={'pin': ''}).status_code, 401)
+
+
 class DebateTest(unittest.TestCase):
     def setUp(self):
         self.client = TestClient(app)

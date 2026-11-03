@@ -1,0 +1,53 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { apiUrl } from '../useDebate';
+
+function Login() {
+  const [pin, setPin] = useState('');
+  const [error, setError] = useState('');
+  const navigate = useNavigate();
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError('');
+    try {
+      const response = await fetch(`${apiUrl}/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      if (!response.ok) {
+        setError(response.status === 401 ? 'Incorrect PIN.' : 'Login failed. Please try again.');
+        return;
+      }
+      //if a user is authenticated is stored in their browser's local storage so it persist on refresh/reopen
+      localStorage.setItem('authed', '1');
+      navigate('/', { replace: true });
+    } catch {
+      setError('Could not reach the server.');
+    }
+  };
+
+  return (
+    <div className="app-page">
+      <header>
+        <h1>Enter Pin</h1>
+      </header>
+      <article>
+        <form onSubmit={handleSubmit}>
+          <fieldset className="page-fields">
+            <label htmlFor="login-pin">6-digit PIN
+              <input className="page-input" id="login-pin" type="password" inputMode="numeric"
+                pattern="[0-9]{6}" maxLength={6} autoComplete="off" value={pin}
+                onChange={(e) => setPin(e.target.value)} required />
+            </label>
+            {error && <p role="alert" className="error">{error}</p>}
+            <button type="submit">Continue</button>
+          </fieldset>
+        </form>
+      </article>
+    </div>
+  );
+}
+
+export default Login;
