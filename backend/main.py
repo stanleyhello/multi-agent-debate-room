@@ -2,6 +2,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 import asyncpg
 import litellm
 
@@ -158,8 +159,16 @@ class DebateRequest(BaseModel):
 def event(kind, **values):
     return json.dumps({"type": kind, **values}) + "\n"
 
+def completion_cost_usd(response):
+    """Cost as a plain float (JSON-safe), or None if LiteLLM can't price the model."""
+    try:
+        return float(litellm.completion_cost(completion_response=response))
+    except Exception:
+        return None
+
 async def complete(model, instructions, transcript, **settings):
     # LiteLLM automatically inspects os.environ for: OPENAI_API_KEY, ANTHROPIC_API_KEY, or GEMINI_API_KEY
+    started = time.monotonic()
     response = await acompletion(
         model=model,
         messages=[
@@ -168,6 +177,7 @@ async def complete(model, instructions, transcript, **settings):
         ],
         **settings,
     )
+    latency_ms = round((time.monotonic() - started) * 1000)
 
     content = response.choices[0].message.content
     if not content or not content.strip():
@@ -177,6 +187,8 @@ async def complete(model, instructions, transcript, **settings):
         "prompt_tokens": getattr(response.usage, "prompt_tokens", 0),
         "completion_tokens": getattr(response.usage, "completion_tokens", 0),
         "total_tokens": getattr(response.usage, "total_tokens", 0),
+        "latency_ms": latency_ms,
+        "cost_usd": completion_cost_usd(response),
     }
 
     return content, usage
@@ -286,6 +298,9 @@ async def stream_debate(request: DebateRequest):
 def provider_for(model):
     return "anthropic" if model.startswith("claude") else "gemini" if model.startswith("gemini/") else "openai"
 
+def message_type_for(round_number, rounds):
+    return "opening" if round_number == 1 else "closing" if round_number == rounds else "rebuttal"
+
 async def run_debate(request: DebateRequest):
     """Stream the debate and record its run lifecycle in the DB (best-effort)."""
     pool = getattr(app.state, "pool", None)
@@ -298,13 +313,21 @@ async def run_debate(request: DebateRequest):
     ]
     run = await debates.start_run(pool, request.question, request.rounds, participants)
     run_id = run["run_id"] if run else None
+    persistence_ok = run is not None
     finalized = False  # True once the final status has been written
+    sequence = 0  # position of the next debater message within the run
     try:
         async for chunk in stream_debate(request):
+            item = json.loads(chunk)
+            if item["type"] == "message" and item["speaker"] != "Judge":
+                sequence += 1
+                message_saved = await debates.save_message(pool, run, item, sequence, message_type_for(item["round"], request.rounds),
+                                           provider_for(item["model"]))
+                persistence_ok = bool(message_saved) and persistence_ok
             if chunk == event("done"):
-                saved = await debates.finish_run(pool, run_id, "completed")
+                saved = await debates.finish_run(pool, run_id, "completed" if persistence_ok else "failed")
                 finalized = True
-                yield event("saved", ok=saved)
+                yield event("saved", ok=bool(saved) and persistence_ok)
             yield chunk
     finally:
         if not finalized:  # error or client disconnect before "done"
