@@ -3,6 +3,7 @@ import { DebateConfiguration, DebateMessage, isRecord, parseUsage } from './deba
 
 export const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 type DebatePhase = 'idle' | 'running' | 'completed' | 'error';
+export type SaveStatus = 'saved' | 'failed' | null;
 
 export function useDebate() {
   const [configuration, setConfiguration] = useState<DebateConfiguration | null>(null);
@@ -10,6 +11,7 @@ export function useDebate() {
   const [phase, setPhase] = useState<DebatePhase>('idle');
   const [status, setStatus] = useState('Enter a question to begin.');
   const [error, setError] = useState('');
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>(null);
   const activeRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => {
@@ -26,6 +28,7 @@ export function useDebate() {
     setPhase('running');
     setMessages([]);
     setError('');
+    setSaveStatus(null);
     setStatus('Starting debate…');
     let finished = false;
     try {
@@ -86,6 +89,9 @@ export function useDebate() {
           if (typeof item.message !== 'string') throw new Error('The backend returned an invalid debate notification.');
           if (item.type === 'error') throw new Error(item.message);
           setStatus(item.message);
+        } else if (item.type === 'saved') {
+          if (typeof item.ok !== 'boolean') throw new Error('The backend returned an invalid save status.');
+          setSaveStatus(item.ok ? 'saved' : 'failed');
         } else if (item.type === 'done') {
           finished = true;
         } else {
@@ -124,5 +130,5 @@ export function useDebate() {
     }
   }
 
-  return { configuration, messages, phase, running: phase === 'running', status, error, start };
+  return { configuration, messages, phase, running: phase === 'running', status, error, saveStatus, start };
 }

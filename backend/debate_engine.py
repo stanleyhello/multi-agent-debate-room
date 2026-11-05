@@ -337,7 +337,7 @@ def retry_delay(error, attempt):
 
 
 async def debate_events(request, complete, *, protocol=None, history=None, checkpoint=None,
-                        record_attempt=None, generation_settings=None):
+                        record_attempt=None, generation_settings=None, capture_request=False):
     """One turn loop, speaking order, retries and judge sequencing for both app modes."""
     protocol = protocol or FreeFormProtocol()
     history = list(history or [])
@@ -399,7 +399,7 @@ async def debate_events(request, complete, *, protocol=None, history=None, check
                 turn.update(protocol.response_fields(content, speaker, history))
                 if output_settings:
                     turn['output_settings'] = output_settings
-            if protocol.metadata:
+            if protocol.metadata or capture_request:
                 turn.update(instructions=instructions, user_prompt=context)
             if record_attempt:
                 record_attempt({**turn, "status": "answered" if valid else "invalid"})

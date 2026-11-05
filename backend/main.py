@@ -1,14 +1,22 @@
+import asyncio
 import json
-import os
 import logging
+import os
+import re
+import time
 import asyncpg
-from contextlib import asynccontextmanager
+import litellm
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from contextlib import asynccontextmanager
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from litellm import acompletion
+from datetime import datetime
+from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
+
+from db import debates
 from providers import api_key_name, ALLOWED_MODELS
 from debate_engine import AGENT_A_PROMPT, AGENT_B_PROMPT, JUDGE_PROMPT, DebateSettings, debate_events
 
@@ -75,6 +83,61 @@ async def health_db(conn=Depends(get_conn)):
     await conn.fetchval("SELECT 1")
     return {"status": "ok"}
 
+class ParticipantOut(BaseModel):
+    label: str
+    model: Optional[str] = None
+    provider: Optional[str] = None
+    assigned_side: Optional[str] = None
+
+class DebateSummary(BaseModel):
+    run_id: int
+    question_text: str
+    status: str
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    round_count: int
+    source: Literal["app", "research"]
+    participants: list[ParticipantOut]
+
+class DebateListItem(DebateSummary):
+    winner: Optional[str] = None
+
+class MessageOut(BaseModel):
+    round_number: int
+    sequence_number: int
+    message_type: str
+    speaker: Optional[str] = None
+    content: Optional[str] = None
+    model: Optional[str] = None
+    system_prompt: Optional[str] = None
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    latency_ms: Optional[int] = None
+    cost_usd: Optional[float] = None
+
+class JudgmentOut(BaseModel):
+    winner: Optional[str] = None
+    reasoning: Optional[str] = None
+    judge_model: Optional[str] = None
+    position_order: Optional[str] = None
+    confidence: Optional[float] = None
+    judge_prompt: Optional[str] = None
+
+class DebateDetail(DebateSummary):
+    messages: list[MessageOut]
+    judgment: Optional[JudgmentOut] = None
+
+@app.get("/debates", response_model=list[DebateListItem])
+async def list_debates(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), conn=Depends(get_conn)):
+    return await debates.list_runs(conn, limit, offset)
+
+@app.get("/debates/{run_id}", response_model=DebateDetail)
+async def get_debate(run_id: int, conn=Depends(get_conn)):
+    detail = await debates.get_run_detail(conn, run_id)
+    if detail is None:
+        raise HTTPException(404, "Debate not found.")
+    return detail
+
 class LoginRequest(BaseModel):
     pin: str = Field(max_length=32)
 
@@ -96,8 +159,19 @@ class DebateRequest(DebateSettings):
         return question.strip()
 
 
+def event(kind, **values):
+    return json.dumps({"type": kind, **values}) + "\n"
+
+def completion_cost_usd(response):
+    """Cost as a plain float (JSON-safe), or None if LiteLLM can't price the model."""
+    try:
+        return float(litellm.completion_cost(completion_response=response))
+    except Exception:
+        return None
+
 async def complete(model, instructions, transcript, include_metadata=False, **settings):
-    # LiteLLM routes openrouter/ models using OPENROUTER_API_KEY.
+    # LiteLLM automatically inspects os.environ for: OPENAI_API_KEY, ANTHROPIC_API_KEY, or GEMINI_API_KEY
+    started = time.monotonic()
     response = await acompletion(
         model=model,
         messages=[
@@ -106,6 +180,7 @@ async def complete(model, instructions, transcript, include_metadata=False, **se
         ],
         **settings,
     )
+    latency_ms = round((time.monotonic() - started) * 1000)
 
     content = response.choices[0].message.content
     if (not content or not content.strip()) and not include_metadata:
@@ -115,6 +190,8 @@ async def complete(model, instructions, transcript, include_metadata=False, **se
         "prompt_tokens": getattr(response.usage, "prompt_tokens", 0),
         "completion_tokens": getattr(response.usage, "completion_tokens", 0),
         "total_tokens": getattr(response.usage, "total_tokens", 0),
+        "latency_ms": latency_ms,
+        "cost_usd": completion_cost_usd(response),
     }
 
     if include_metadata:
@@ -127,9 +204,69 @@ async def complete(model, instructions, transcript, include_metadata=False, **se
         }
     return content, usage
 
+async def stream_debate(request: DebateRequest):
+    # Persistence wraps the same engine used by MMLU; private prompts never reach clients.
+    async for item in debate_events(request, complete, capture_request=True):
+        if item['type'] == 'message':
+            item['request'] = {'system': item.pop('instructions')}
+            item.pop('user_prompt', None)
+        yield event(item.pop('type'), **item)
+
+
+def provider_for(model):
+    if model.startswith("openrouter/"):
+        return "openrouter"
+    return "anthropic" if model.startswith("claude") else "gemini" if model.startswith("gemini/") else "openai"
+
+def parse_verdict(text):
+    """Return "A", "B", "tie" or "unparsed" from a judge reply that starts with 'Verdict: ...'."""
+    match = re.match(r"\W*verdict\W*(agent\s*a|agent\s*b|tie)\b", text, re.IGNORECASE)
+    if not match:
+        return "unparsed"
+    word = match.group(1).lower()
+    return "tie" if word == "tie" else word[-1].upper()
+
+def message_type_for(round_number, rounds):
+    return "opening" if round_number == 1 else "closing" if round_number == rounds else "rebuttal"
+
 async def run_debate(request: DebateRequest):
-    async for item in debate_events(request, complete):
-        yield json.dumps(item) + "\n"
+    """Stream the debate and record its run lifecycle in the DB (best-effort)."""
+    pool = getattr(app.state, "pool", None)
+    models = {"Agent A": request.agent_a_model, "Agent B": request.agent_b_model}
+    order = ["Agent A", "Agent B"] if request.first_speaker == "Agent A" else ["Agent B", "Agent A"]
+    participants = [
+        {"label": label, "provider": provider_for(models[label]), "model": models[label],
+         "side": "for" if label == "Agent A" else "against", "speaking_order": i}
+        for i, label in enumerate(order, start=1)
+    ]
+    run = await debates.start_run(pool, request.question, request.rounds, participants)
+    run_id = run["run_id"] if run else None
+    persistence_ok = run is not None
+    finalized = False  # True once the final status has been written
+    sequence = 0  # position of the next debater message within the run
+    try:
+        async for chunk in stream_debate(request):
+            item = json.loads(chunk)
+            if item["type"] == "message" and item["speaker"] != "Judge":
+                sequence += 1
+                message_saved = await debates.save_message(pool, run, item, sequence, message_type_for(item["round"], request.rounds),
+                                           provider_for(item["model"]))
+                persistence_ok = bool(message_saved) and persistence_ok
+            elif item["type"] == "message":  # the judge's verdict, saved before the run is marked completed
+                position_order = "A_then_B" if request.first_speaker == "Agent A" else "B_then_A"
+                judgment_saved = await debates.save_judgment(pool, run, item, parse_verdict(item["content"]), request.custom_judge_prompt,
+                                            position_order, provider_for(item["model"]))
+                persistence_ok = bool(judgment_saved) and persistence_ok
+            if item.pop("request", None) is not None:
+                chunk = event(**{"kind": item.pop("type"), **item})
+            if chunk == event("done"):
+                saved = await debates.finish_run(pool, run_id, "completed" if persistence_ok else "failed")
+                finalized = True
+                yield event("saved", ok=bool(saved) and persistence_ok)
+            yield chunk
+    finally:
+        if not finalized:  # error or client disconnect before "done"
+            await debates.finish_run(pool, run_id, "failed")
 
 
 @app.post("/debate")
