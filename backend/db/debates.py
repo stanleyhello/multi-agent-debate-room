@@ -1,7 +1,9 @@
 """SQL for persisting debate runs. Persistence is best-effort: if saving to the DB fails it is logged, but not raised."""
+import asyncio
 import logging
 
 logger = logging.getLogger("uvicorn.error")
+WRITE_TIMEOUT = 5
 
 
 async def insert_question(conn, question_text):
@@ -43,20 +45,21 @@ async def start_run(pool, question, rounds, participants):
     if pool is None:
         return None
     try:
-        async with pool.acquire() as conn:
-            async with conn.transaction():
-                question_id = await insert_question(conn, question)
-                agent_ids = {
-                    p["label"]: await insert_agent(conn, p["label"], p["provider"], p["model"])
-                    for p in participants
-                }
-                run_id = await insert_debate_run(conn, question_id, rounds)
-                run_agents = {}
-                for p in participants:
-                    run_agents[p["label"]] = await insert_run_agent(
-                        conn, run_id, agent_ids[p["label"]], p["label"], p["side"], p["speaking_order"]
-                    )
-        return {"run_id": run_id, "run_agents": run_agents}
+        async with asyncio.timeout(WRITE_TIMEOUT):
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    question_id = await insert_question(conn, question)
+                    agent_ids = {
+                        p["label"]: await insert_agent(conn, p["label"], p["provider"], p["model"])
+                        for p in participants
+                    }
+                    run_id = await insert_debate_run(conn, question_id, rounds)
+                    run_agents = {}
+                    for p in participants:
+                        run_agents[p["label"]] = await insert_run_agent(
+                            conn, run_id, agent_ids[p["label"]], p["label"], p["side"], p["speaking_order"]
+                        )
+            return {"run_id": run_id, "run_agents": run_agents}
     except Exception as error:
         logger.warning("Could not persist debate start (%s).", type(error).__name__)
         return None
@@ -67,12 +70,13 @@ async def finish_run(pool, run_id, status):
     if pool is None or run_id is None:
         return False
     try:
-        async with pool.acquire() as conn:
-            await conn.execute(
-                "UPDATE debate_run SET status = $2, completed_at = now() WHERE run_id = $1",
-                run_id, status,
-            )
-        return True
+        async with asyncio.timeout(WRITE_TIMEOUT):
+            async with pool.acquire() as conn:
+                await conn.execute(
+                    "UPDATE debate_run SET status = $2, completed_at = now() WHERE run_id = $1",
+                    run_id, status,
+                )
+            return True
     except Exception as error:
         logger.warning("Could not persist debate %s status (%s).", status, type(error).__name__)
         return False
