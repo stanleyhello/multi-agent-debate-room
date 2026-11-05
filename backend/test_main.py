@@ -2,7 +2,7 @@ import asyncio
 import json
 import unittest
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import litellm
 from fastapi.testclient import TestClient
@@ -118,6 +118,120 @@ class DebateTest(unittest.TestCase):
         self.assertEqual(completion.call_count, 1)
         self.assertEqual(events[-1]['type'], 'error')
         self.assertIn('billing', events[-1]['message'])
+
+    def _saved_events(self, **debates_patch):
+        debates_patch.setdefault("save_message", AsyncMock(return_value=True))
+        debates_patch.setdefault("save_judgment", AsyncMock(return_value=True))
+        completion = AsyncMock(return_value=('Argument', {}))
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', completion), \
+                patch.multiple('main.debates', **debates_patch):
+            response = self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
+        return [json.loads(line) for line in response.text.splitlines()]
+
+    def test_saved_event_ok_before_done(self):
+        finish = AsyncMock(return_value=True)
+        events = self._saved_events(start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}), finish_run=finish)
+        self.assertEqual([e['type'] for e in events[-2:]], ['saved', 'done'])
+        self.assertIs(events[-2]['ok'], True)
+        finish.assert_awaited_once()
+        self.assertEqual(finish.await_args.args[1:], (7, 'completed'))
+
+    def test_saved_event_not_ok_without_database(self):
+        events = self._saved_events(start_run=AsyncMock(return_value=None), finish_run=AsyncMock(return_value=False))
+        self.assertEqual([e['type'] for e in events[-2:]], ['saved', 'done'])
+        self.assertIs(events[-2]['ok'], False)
+
+    def test_failed_debate_marks_run_failed_without_saved_event(self):
+        error = litellm.RateLimitError(message='quota', model='gpt-6-luna', llm_provider='openai')
+        error.code = 'insufficient_quota'
+        finish = AsyncMock(return_value=True)
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', AsyncMock(side_effect=error)), \
+                patch.multiple('main.debates', start_run=AsyncMock(return_value={'run_id': 9, 'run_agents': {}}), finish_run=finish):
+            response = self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
+        events = [json.loads(line) for line in response.text.splitlines()]
+        self.assertNotIn('saved', [e['type'] for e in events])
+        self.assertEqual(finish.await_args.args[1:], (9, 'failed'))
+
+    def test_messages_saved_in_order_without_judge(self):
+        save = AsyncMock(return_value=True)
+        events = self._saved_events(start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                                    finish_run=AsyncMock(return_value=True), save_message=save)
+        self.assertEqual(save.await_count, 2)  # 1 round x 2 debaters; judge is skipped
+        calls = [c.args for c in save.await_args_list]
+        self.assertEqual([c[3] for c in calls], [1, 2])  # sequence
+        self.assertEqual([c[2]['speaker'] for c in calls], ['Agent A', 'Agent B'])
+        self.assertEqual([c[4] for c in calls], ['opening', 'opening'])  # 1-round debate
+        self.assertEqual(events[-1]['type'], 'done')
+
+    def test_save_message_failure_does_not_change_stream(self):
+        finish = AsyncMock(return_value=True)
+        events = self._saved_events(start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                                    finish_run=finish, save_message=AsyncMock(side_effect=[False, True]))
+        self.assertEqual([e['type'] for e in events if e['type'] == 'message'], ['message'] * 3)
+        self.assertEqual([e['type'] for e in events[-2:]], ['saved', 'done'])
+        self.assertIs(events[-2]['ok'], False)
+        self.assertEqual(finish.await_args.args[1:], (7, 'failed'))
+
+    def test_save_message_logs_and_swallows_db_error(self):
+        from db import debates
+        conn = AsyncMock()
+        conn.fetchval.side_effect = RuntimeError('boom')
+        acquire = AsyncMock()
+        acquire.__aenter__.return_value = conn
+        pool = SimpleNamespace(acquire=lambda: acquire)
+        item = {'speaker': 'Agent A', 'round': 1, 'content': 'x', 'model': 'm', 'usage': {'cost_usd': 0.001}}
+        run = {'run_id': 1, 'run_agents': {'Agent A': 5}}
+        self.assertFalse(asyncio.run(debates.save_message(pool, run, item, 1, 'opening', 'openai')))
+        self.assertFalse(asyncio.run(debates.save_message(None, run, item, 1, 'opening', 'openai')))
+
+    def test_judgment_saved_once_before_run_completed(self):
+        order = []
+        save = AsyncMock(side_effect=lambda *a: order.append('judgment') or True)
+        finish = AsyncMock(side_effect=lambda *a: order.append('finish') or True)
+        completion = AsyncMock(return_value=('Verdict: Agent B\nBecause.', {}))
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', completion), \
+                patch.multiple('main.debates', start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                               finish_run=finish, save_message=AsyncMock(), save_judgment=save):
+            self.client.post('/debate', json={'question': 'Test', 'rounds': 1, 'first_speaker': 'Agent B'})
+        self.assertEqual(order, ['judgment', 'finish'])
+        args = save.await_args.args
+        self.assertEqual((args[2]['speaker'], args[3], args[5]), ('Judge', 'B', 'B_then_A'))
+
+    def test_parse_verdict(self):
+        from main import parse_verdict
+        for text, expected in (('Verdict: Agent A\nwhy', 'A'), ('**Verdict: Agent B**', 'B'), ('verdict: tie', 'tie'),
+                               ('Verdict: Agent C', 'unparsed'), ('Agent A wins', 'unparsed'), ('', 'unparsed')):
+            self.assertEqual(parse_verdict(text), expected, text)
+
+    def test_failed_judgment_marks_archive_incomplete_but_finishes_stream(self):
+        finish = AsyncMock(return_value=True)
+        events = self._saved_events(start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                                    finish_run=finish, save_judgment=AsyncMock(return_value=False))
+        self.assertEqual(len([e for e in events if e['type'] == 'message']), 3)
+        self.assertEqual(events[-1]['type'], 'done')
+        self.assertIs(events[-2]['ok'], False)
+        self.assertEqual(finish.await_args.args[1:], (7, 'failed'))
+
+    def test_save_judgment_winner_mapping_and_failure(self):
+        from db import debates
+        conn = MagicMock()
+        conn.fetchval = AsyncMock(return_value=11)
+        conn.transaction.return_value.__aenter__ = AsyncMock()
+        conn.transaction.return_value.__aexit__ = AsyncMock(return_value=False)
+        acquire = MagicMock()
+        acquire.__aenter__ = AsyncMock(return_value=conn)
+        acquire.__aexit__ = AsyncMock(return_value=False)
+        pool = SimpleNamespace(acquire=lambda: acquire)
+        run = {'run_id': 1, 'run_agents': {'Agent A': 5, 'Agent B': 6}}
+        item = {'content': 'Verdict: x', 'model': 'm', 'usage': {}}
+        for label, winner in (('A', 5), ('B', 6), ('tie', None), ('unparsed', None)):
+            conn.fetchval.reset_mock()
+            self.assertTrue(asyncio.run(debates.save_judgment(pool, run, item, label, 'p', 'A_then_B', 'openai')))
+            self.assertEqual(conn.fetchval.await_args_list[0].args[-1], 'judge')  # judge agent row, role 'judge'
+            self.assertEqual(conn.fetchval.await_args_list[1].args[5], winner)
+        conn.fetchval.side_effect = RuntimeError('boom')
+        self.assertFalse(asyncio.run(debates.save_judgment(pool, run, item, 'A', 'p', 'A_then_B', 'openai')))
+        self.assertFalse(asyncio.run(debates.save_judgment(None, run, item, 'A', 'p', 'A_then_B', 'openai')))
 
     def test_completion_request_and_response_contract(self):
         result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Full argument'))],

@@ -193,6 +193,22 @@ test('a done event without a judge verdict does not unlock analysis', async ({ p
   await expect(page.getByRole('link', { name: 'Analyze the Debate', exact: true })).toHaveCount(0);
 });
 
+test('save banner shows success, failure, or nothing depending on the saved event', async ({ page }) => {
+  for (const [saved, text] of [
+    [{ type: 'saved', ok: true }, 'Nice, your debate was saved.'],
+    [{ type: 'saved', ok: false }, 'Oops, something went wrong - this run was not saved.'],
+    [null, null],
+  ]) {
+    await page.unroute('**/debate').catch(() => {});
+    await page.route('**/debate', route => fulfillEvents(route, [...completedMessages, ...(saved ? [saved] : []), { type: 'done' }]));
+    await page.goto(configurationPath);
+    await startDefaultDebate(page);
+    await expect(page.getByText('Debate complete.')).toBeVisible();
+    if (text) await expect(page.locator('.save-banner')).toContainText(text);
+    else await expect(page.locator('.save-banner')).toHaveCount(0);
+  }
+});
+
 test('invalid usage is reported rather than displayed as a fabricated metric', async ({ page }) => {
   await page.route('**/debate', route => fulfillEvents(route, [
     { ...completedMessages[0], usage: { total_tokens: -1 } }, { type: 'done' },

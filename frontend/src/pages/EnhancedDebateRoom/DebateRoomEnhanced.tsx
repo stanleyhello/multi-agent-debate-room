@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, Navigate } from 'react-router-dom';
 import { useEnhancedDebate } from '../../components/EnhancedDebateLayout';
 import DebateTranscript from '../../components/DebateTranscript';
+import SaveStatusBanner from '../../components/SaveStatusBanner';
 import { getModelLabel } from '../../debate';
 import content from '../../content.json';
 
@@ -31,6 +32,7 @@ export default function DebateRoomEnhanced() {
       {debate.error && <p role="alert" className="error">{debate.error}</p>}
       {debate.phase === 'completed' && !canAnalyze && <p role="alert" className="error">{copy.noVerdict}</p>}
       <DebateTranscript messages={debate.messages} />
+      {debate.phase === 'completed' && <SaveStatusBanner status={debate.saveStatus} />}
       <div className="page-actions">
         {canAnalyze && <Link className="page-button" to="/enhanced-debate/analysis">Analyze the Debate</Link>}
         <Link className="page-button page-button-secondary" to="/enhanced-debate/configuration">Back to Configuration</Link>

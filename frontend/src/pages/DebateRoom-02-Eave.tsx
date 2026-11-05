@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import DebateForm from '../components/DebateForm';
 import DebateTranscript from '../components/DebateTranscript';
+import SaveStatusBanner from '../components/SaveStatusBanner';
 import { DEFAULT_CONFIGURATION } from '../debate';
 import { useDebate } from '../useDebate';
 
@@ -20,6 +21,7 @@ export default function DebateRoom() {
       <p role="status" aria-live="polite" className="status">{debate.status}</p>
       {debate.error && <p role="alert" className="error">{debate.error}</p>}
       <DebateTranscript messages={debate.messages} />
+      {debate.phase === 'completed' && <SaveStatusBanner status={debate.saveStatus} />}
     </div>
   );
 }
