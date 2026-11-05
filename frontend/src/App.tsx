@@ -8,7 +8,7 @@ import DebateConfiguration from './pages/EnhancedDebateRoom/DebateConfiguration'
 import DebateRoomEnhanced from './pages/EnhancedDebateRoom/DebateRoomEnhanced';
 import DebateAnalysis from './pages/EnhancedDebateRoom/DebateAnalysis';
 import Findings from './pages/Findings';
-import DebateArchive from './pages/DebateArchive';
+import DebateArchive, { DebateArchiveDetail } from './pages/DebateArchive';
 import FAQ from './pages/FAQ';
 import Contact from './pages/Contact';
 import DebateRoom from './pages/DebateRoom-02-Eave';
@@ -50,6 +50,7 @@ function App() {
           </Route>
           <Route path="findings" element={<Findings />} />
           <Route path="debate-archive" element={<DebateArchive />} />
+          <Route path="debate-archive/:runId" element={<DebateArchiveDetail />} />
           <Route path="testimonials" element={<LegacyRouteRedirect />} />
           <Route path="faq" element={<FAQ />} />
           <Route path="contact" element={<Contact />} />
