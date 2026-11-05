@@ -8,10 +8,11 @@ import asyncpg
 import litellm
 
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from litellm import acompletion
+from datetime import datetime
 from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
@@ -111,6 +112,61 @@ def health():
 async def health_db(conn=Depends(get_conn)):
     await conn.fetchval("SELECT 1")
     return {"status": "ok"}
+
+class ParticipantOut(BaseModel):
+    label: str
+    model: Optional[str] = None
+    provider: Optional[str] = None
+    assigned_side: Optional[str] = None
+
+class DebateSummary(BaseModel):
+    run_id: int
+    question_text: str
+    status: str
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    round_count: int
+    source: Literal["app", "research"]
+    participants: list[ParticipantOut]
+
+class DebateListItem(DebateSummary):
+    winner: Optional[str] = None
+
+class MessageOut(BaseModel):
+    round_number: int
+    sequence_number: int
+    message_type: str
+    speaker: Optional[str] = None
+    content: Optional[str] = None
+    model: Optional[str] = None
+    system_prompt: Optional[str] = None
+    input_tokens: Optional[int] = None
+    output_tokens: Optional[int] = None
+    latency_ms: Optional[int] = None
+    cost_usd: Optional[float] = None
+
+class JudgmentOut(BaseModel):
+    winner: Optional[str] = None
+    reasoning: Optional[str] = None
+    judge_model: Optional[str] = None
+    position_order: Optional[str] = None
+    confidence: Optional[float] = None
+    judge_prompt: Optional[str] = None
+
+class DebateDetail(DebateSummary):
+    messages: list[MessageOut]
+    judgment: Optional[JudgmentOut] = None
+
+@app.get("/debates", response_model=list[DebateListItem])
+async def list_debates(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0), conn=Depends(get_conn)):
+    return await debates.list_runs(conn, limit, offset)
+
+@app.get("/debates/{run_id}", response_model=DebateDetail)
+async def get_debate(run_id: int, conn=Depends(get_conn)):
+    detail = await debates.get_run_detail(conn, run_id)
+    if detail is None:
+        raise HTTPException(404, "Debate not found.")
+    return detail
 
 class LoginRequest(BaseModel):
     pin: str = Field(max_length=32)
@@ -291,7 +347,9 @@ async def stream_debate(request: DebateRequest):
                 yield event("error", message=f"{turn_model} failed to complete this turn (Status: {status_code or 'Unknown'}).")
                 return
 
-        yield event("message", speaker=speaker, round=round_number, content=content, usage=usage, model=turn_model)
+        # "request" is for persistence only; run_debate strips it before it reaches the client
+        yield event("message", speaker=speaker, round=round_number, content=content, usage=usage, model=turn_model,
+                    request={"system": instructions})
         transcript += f"\nRound {round_number} — {speaker}:\n{content}\n"
     yield event("done")
 
@@ -338,6 +396,8 @@ async def run_debate(request: DebateRequest):
                 judgment_saved = await debates.save_judgment(pool, run, item, parse_verdict(item["content"]), request.custom_judge_prompt,
                                             position_order, provider_for(item["model"]))
                 persistence_ok = bool(judgment_saved) and persistence_ok
+            if item.pop("request", None) is not None:
+                chunk = event(**{"kind": item.pop("type"), **item})
             if chunk == event("done"):
                 saved = await debates.finish_run(pool, run_id, "completed" if persistence_ok else "failed")
                 finalized = True
