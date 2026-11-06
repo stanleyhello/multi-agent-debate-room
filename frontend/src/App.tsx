@@ -14,6 +14,7 @@ import Contact from './pages/Contact';
 import DebateRoom from './pages/DebateRoom-02-Eave';
 import Login from './pages/Login';
 import Evaluation from './Evaluation';
+import Forecasting from './Forecasting';
 import { AVAILABLE_MODELS } from './debate';
 import './mmlu.css';
 
@@ -42,6 +43,7 @@ function App() {
           <Route element={<RequireAuth />}>
           <Route index element={<Home />} />
           <Route path="mmlu-evaluation" element={<div className="app-page mmlu-page"><Evaluation models={AVAILABLE_MODELS} /></div>} />
+          <Route path="forecasting-evaluation" element={<div className="app-page mmlu-page forecasting-page"><Forecasting /></div>} />
           <Route path="debate-room" element={<DebateRoom />} />
           <Route path="about" element={<About />} />
           <Route path="services" element={<LegacyRouteRedirect />} />

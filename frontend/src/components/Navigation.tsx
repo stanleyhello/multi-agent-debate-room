@@ -15,6 +15,7 @@ function Navigation() {
             <Nav.Link as={Link} to="/debate-room">{content.nav.debateRoom}</Nav.Link>
             <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.enhancedDebate}</Nav.Link>
             <Nav.Link as={Link} to="/mmlu-evaluation">MMLU Evaluation</Nav.Link>
+            <Nav.Link as={Link} to="/forecasting-evaluation">Forecasting</Nav.Link>
             <Nav.Link as={Link} to="/debate-archive">{content.nav.debateArchive}</Nav.Link>
             <Nav.Link as={Link} to="/findings">{content.nav.findings}</Nav.Link>
             <Nav.Link as={Link} to="/faq">{content.nav.faq}</Nav.Link>

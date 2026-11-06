@@ -20,5 +20,7 @@ ALLOWED_MODELS = {
     "gemini/gemini-3.5-flash-lite",
     "openrouter/qwen/qwen3.7-flash",
     "openrouter/openai/gpt-oss-20b",
+    "openrouter/openai/gpt-oss-120b",
+    "openrouter/qwen/qwen3-30b-a3b-instruct-2507",
     "openrouter/meta-llama/llama-3.1-8b-instruct",
 }
