@@ -100,7 +100,7 @@ class DebateTest(unittest.TestCase):
     def test_rate_limit_retry_and_partial_failure(self):
         limited = litellm.RateLimitError(message='limited', model='gpt-6-luna', llm_provider='openai')
         completion = AsyncMock(side_effect=[('First contribution', {}), limited, limited, limited])
-        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', completion), patch('main.asyncio.sleep', AsyncMock()):
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', completion), patch('debate_engine.asyncio.sleep', AsyncMock()):
             response = self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
         events = [json.loads(line) for line in response.text.splitlines()]
         self.assertEqual(len([e for e in events if e['type'] == 'waiting']), 2)
@@ -233,6 +233,26 @@ class DebateTest(unittest.TestCase):
         self.assertFalse(asyncio.run(debates.save_judgment(pool, run, item, 'A', 'p', 'A_then_B', 'openai')))
         self.assertFalse(asyncio.run(debates.save_judgment(None, run, item, 'A', 'p', 'A_then_B', 'openai')))
 
+    def test_shared_engine_persists_exact_system_prompt_without_streaming_it(self):
+        import copy
+        recorded = []
+        async def save(pool, run, item, *args):
+            recorded.append(copy.deepcopy(item))
+            return True
+        completion = AsyncMock(return_value=('Verdict: Tie', {}))
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', completion), \
+                patch.multiple('main.debates', start_run=AsyncMock(return_value={'run_id': 7, 'run_agents': {}}),
+                               finish_run=AsyncMock(return_value=True), save_message=save,
+                               save_judgment=AsyncMock(return_value=True)):
+            response = self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
+        self.assertEqual(len(recorded), 2)
+        for item, call in zip(recorded, completion.call_args_list):
+            self.assertEqual(item['request']['system'], call.kwargs['instructions'])
+        for item in map(json.loads, response.text.splitlines()):
+            self.assertNotIn('request', item)
+            self.assertNotIn('instructions', item)
+            self.assertNotIn('user_prompt', item)
+
     def test_completion_request_and_response_contract(self):
         result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Full argument'))],
                                  usage=SimpleNamespace(prompt_tokens=3, completion_tokens=4, total_tokens=7))
@@ -243,6 +263,24 @@ class DebateTest(unittest.TestCase):
         self.assertEqual(usage['total_tokens'], 7)
         completion.assert_awaited_once_with(model='gpt-6-luna', messages=[
             {'role': 'system', 'content': 'Agent instructions'}, {'role': 'user', 'content': 'Transcript'}])
+
+    def test_openrouter_models_use_their_own_key_for_all_roles(self):
+        for model in ('openrouter/qwen/qwen3.7-flash', 'openrouter/openai/gpt-oss-20b',
+                      'openrouter/meta-llama/llama-3.1-8b-instruct'):
+            with self.subTest(model=model):
+                payload = {'question': 'Test', 'rounds': 1, 'agent_a_model': model,
+                           'agent_b_model': model, 'judge_model': model}
+                completion = AsyncMock(return_value=('Response', {}))
+                with patch.dict('os.environ', {'OPENAI_API_KEY': '', 'OPENROUTER_API_KEY': 'test-router-key'}), patch('main.complete', completion):
+                    response = self.client.post('/debate', json=payload)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(json.loads(response.text.splitlines()[-1])['type'], 'done')
+                self.assertEqual(completion.await_count, 3)
+                self.assertTrue(all(call.kwargs['model'] == model for call in completion.call_args_list))
+                with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-openai-key', 'OPENROUTER_API_KEY': ''}):
+                    response = self.client.post('/debate', json=payload)
+                self.assertEqual(response.status_code, 503)
+                self.assertIn('OPENROUTER_API_KEY', response.json()['detail'])
 
 
 if __name__ == '__main__':
