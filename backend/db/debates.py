@@ -8,6 +8,7 @@
 """SQL for persisting debate runs. Persistence is best-effort: if saving to the DB fails it is logged, but not raised."""
 import asyncio
 import logging
+import asyncpg
 from decimal import Decimal
 
 logger = logging.getLogger("uvicorn.error")
@@ -74,26 +75,31 @@ async def start_run(pool, question, rounds, participants):
     """
     if pool is None:
         return None
-    try:
-        async with asyncio.timeout(WRITE_TIMEOUT):
-            async with pool.acquire() as conn:
-                async with conn.transaction():
-                    question_id = await insert_question(conn, question)
-                    agent_ids = {
-                        p["label"]: await insert_agent(conn, p["label"], p["provider"], p["model"])
-                        for p in participants
-                    }
-                    run_id = await insert_debate_run(conn, question_id, rounds)
-                    run_agents = {}
-                    for p in participants:
-                        run_agents[p["label"]] = await insert_run_agent(
-                            conn, run_id, agent_ids[p["label"]], p["label"], p["side"], p["speaking_order"]
-                        )
-            return {"run_id": run_id, "run_agents": run_agents}
-    except Exception as error:
-        logger.warning("Could not persist debate start (%s).", type(error).__name__)
-        return None
-
+    for attempt in (1, 2):  # retry once on a stale/dropped connection
+        try:
+            async with asyncio.timeout(WRITE_TIMEOUT):
+                async with pool.acquire() as conn:
+                    async with conn.transaction():
+                        question_id = await insert_question(conn, question)
+                        agent_ids = {
+                            p["label"]: await insert_agent(conn, p["label"], p["provider"], p["model"])
+                            for p in participants
+                        }
+                        run_id = await insert_debate_run(conn, question_id, rounds)
+                        run_agents = {}
+                        for p in participants:
+                            run_agents[p["label"]] = await insert_run_agent(
+                                conn, run_id, agent_ids[p["label"]], p["label"], p["side"], p["speaking_order"]
+                            )
+                return {"run_id": run_id, "run_agents": run_agents}
+        except (asyncpg.PostgresConnectionError, OSError) as error:
+            if attempt == 1:
+                continue
+            logger.warning("Could not persist debate start (%s).", type(error).__name__)
+        except Exception as error:
+            logger.warning("Could not persist debate start (%s).", type(error).__name__)
+            break
+    return None
 
 async def finish_run(pool, run_id, status):
     """Mark a run 'completed' or 'failed'. Returns True if the update was written."""

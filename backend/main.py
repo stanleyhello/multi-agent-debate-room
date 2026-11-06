@@ -46,7 +46,8 @@ async def lifespan(app: FastAPI):
         try:
             #create a pool of DB connections when the app starts up. this makes it so we won't have to wait for connections
             #to spin up individually later on
-            app.state.pool = await asyncpg.create_pool(url, min_size=1, max_size=5, init=init_conn)
+            app.state.pool = await asyncpg.create_pool(url, min_size=1, max_size=5, init=init_conn,
+                                                        max_inactive_connection_lifetime=60, command_timeout=10)
         except Exception as error:
             logger.warning("Could not create database pool (%s); database endpoints will return 503.", type(error).__name__)
     yield
