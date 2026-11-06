@@ -79,6 +79,7 @@ def lock(path):
 
 
 def normalize(row):
+    """Remove placeholder options and remap the hidden key while retaining original indices."""
     options = row["options"]
     index = row["answer_index"]
     if not isinstance(index, int) or not 0 <= index < len(options):
@@ -98,6 +99,7 @@ def normalize(row):
 
 
 def ingest():
+    """Pin the official dataset revision and atomically save normalized test/validation rows."""
     from datasets import load_dataset
     from huggingface_hub import HfApi
 
@@ -123,6 +125,7 @@ def dataset_info(bundle):
 
 
 def question_text(question):
+    """Render only the question and valid options, excluding answer keys and explanations."""
     return question["question"] + "\n" + "\n".join(
         f"{LETTERS[i]}. {option}" for i, option in enumerate(question["options"]))
 
@@ -246,6 +249,7 @@ class EvaluationRequest(BaseModel):
 
 
 def create_run(request):
+    """Freeze a reproducible sample and settings before starting any model requests."""
     config = request.model_dump()
     baseline_id = request.baseline_run_id
     if request.source_run_id:
@@ -586,6 +590,7 @@ def compare_runs(run, baseline):
 
 
 async def execute(run_id, complete, handle):
+    """Run bounded concurrent questions, saving checkpoints and releasing the run lock on exit."""
     path = run_path(run_id)
     run = get_run(run_id)
     pending = iter(q for q in run["questions"]
@@ -652,6 +657,7 @@ async def execute(run_id, complete, handle):
 
 
 def router(complete, allowed_models):
+    """Expose dataset, sample, run, resume, export and comparison APIs to the SPA."""
     api = APIRouter(prefix="/evaluations")
     tasks = set()
 

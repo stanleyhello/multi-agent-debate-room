@@ -13,6 +13,7 @@ STRUCTURED_INSTRUCTIONS = (
 
 
 def request_settings(model, letters):
+    """Build the strict JSON answer schema and provider routing requirements."""
     settings = {"response_format": {"type": "json_schema", "json_schema": {
         "name": "multiple_choice_answer", "strict": True,
         "schema": {"type": "object", "properties": {
@@ -31,6 +32,7 @@ def request_settings(model, letters):
 
 
 def decode(content, letters):
+    """Validate one structured answer without guessing or repairing a model selection."""
     def unique_keys(pairs):
         result = {}
         for key, value in pairs:
@@ -53,4 +55,5 @@ def decode(content, letters):
 
 
 def visible(value):
+    """Render a validated structured answer as transcript text."""
     return value['explanation'] + '\n\nFinal answer: ' + value['answer']

@@ -1,3 +1,6 @@
+// Exercises Evaluation.jsx and DebateControls.jsx through the SPA navigation.
+// Mocked evaluation APIs verify baseline reuse, debate settings and transcript/comparison UI.
+// No model requests or live dataset/result writes are made by this test.
 import { test, expect } from '@playwright/test';
 
 test('prepare MMLU debate from saved baseline, shared controls and comparison transcript', async ({ page }) => {

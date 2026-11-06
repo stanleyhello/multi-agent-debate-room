@@ -1,3 +1,4 @@
+/* Evaluation page styles scoped under .mmlu-page to preserve the surrounding SPA. */
 .mmlu-page h1 { font-size: 2rem; margin: 8px 0; letter-spacing: -.04em; }
 .mmlu-page header > p { color: #616973; }
 .mmlu-page .eyebrow { font-size: .72rem; font-weight: 650; letter-spacing: .12em; }

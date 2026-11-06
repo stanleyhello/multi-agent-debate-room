@@ -1,3 +1,9 @@
+"""Offline tests for evaluation.py adapters and debate_engine.py protocols.
+
+Fake completions exercise forced disagreement, convergence, checkpoint recovery,
+shared prompts/parsing and hidden answer-key isolation.
+"""
+
 import asyncio
 import json
 from pathlib import Path

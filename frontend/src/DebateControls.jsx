@@ -1,3 +1,7 @@
+/** Controlled debate settings shared with the MMLU evaluation page.
+ * The caller owns state and model choices; showWordLimit=false keeps MMLU modes
+ * on the same token-only output budget as single-agent evaluation.
+ */
 import React from 'react';
 import { FormControl, InputLabel, Select, TextField, MenuItem } from '@mui/material';
 

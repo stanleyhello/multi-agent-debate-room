@@ -1,3 +1,9 @@
+"""Offline evaluation.py regression tests using temporary storage and fake completions.
+
+Covers ingestion, deterministic sampling, resume, scoring, voting and API validation.
+No production results or provider credentials are needed.
+"""
+
 import asyncio
 import json
 from pathlib import Path

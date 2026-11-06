@@ -61,6 +61,8 @@ def mmlu_instructions(output_format='text', independent=False):
 
 
 class DebateSettings(BaseModel):
+    """Validate shared role models, generation limits and debate scheduling settings."""
+
     rounds: int = Field(default=3, ge=1, le=20, strict=True)
     agent_a_model: str = "gpt-6-luna"
     agent_b_model: str = "gpt-6-luna"
@@ -141,6 +143,8 @@ def contribution_instructions(instructions, round_number, request):
 
 
 class FreeFormProtocol:
+    """Supply ordinary Debate Room prompts and transcripts to the shared turn loop."""
+
     metadata = False
 
     def schedule(self, request):
@@ -165,6 +169,8 @@ class FreeFormProtocol:
 
 
 class MultipleChoiceProtocol(FreeFormProtocol):
+    """Constrain debate roles to listed options while keeping answer keys outside the engine."""
+
     metadata = True
     require_disagreement = True
 
@@ -269,6 +275,8 @@ class MultipleChoiceProtocol(FreeFormProtocol):
 
 
 class ConvergenceProtocol(MultipleChoiceProtocol):
+    """Resolve matching independent openings directly; otherwise continue the shared debate."""
+
     require_disagreement = False
 
     def instructions(self, request, round_number, speaker, history):

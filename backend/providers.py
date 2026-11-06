@@ -2,6 +2,7 @@
 
 
 def api_key_name(model):
+    """Select the environment variable for the configured provider without reading its value."""
     if model.startswith("openrouter/"):
         return "OPENROUTER_API_KEY"
     if model.startswith("claude"):

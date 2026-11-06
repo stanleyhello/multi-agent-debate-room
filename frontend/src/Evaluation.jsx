@@ -1,3 +1,7 @@
+/** MMLU evaluation page mounted by App.tsx at /mmlu-evaluation.
+ * Coordinates dataset import, frozen samples, resumable runs and result inspection.
+ * The API owns inference, scoring and persistence; this component polls saved state.
+ */
 import React, { useEffect, useRef, useState } from 'react';
 import DebateControls from './DebateControls';
 

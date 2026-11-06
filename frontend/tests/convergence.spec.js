@@ -1,3 +1,6 @@
+// Exercises the convergence path in Evaluation.jsx using mocked evaluation APIs.
+// Verifies independent opening settings and the saved agreement-versus-judge presentation.
+// Backend protocol behavior is covered separately in backend/test_mmlu_debate.py.
 import { test, expect } from '@playwright/test';
 
 test('Convergence selects independently and displays agreement versus judged paths', async ({ page }) => {
