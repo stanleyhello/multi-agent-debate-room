@@ -96,11 +96,16 @@ class Btf3Test(unittest.TestCase):
         sample = btf3.sample(self.bundle, 3, 42)
         original_hash = sample['manifest_hash']
         for model, effort, provider in [
+            ('openrouter/openai/gpt-5.4', 'medium', 'openai'),
             ('openrouter/openai/gpt-oss-120b', 'medium', 'groq'),
             ('openrouter/qwen/qwen3-30b-a3b-instruct-2507', None, 'nebius/fp8'),
         ]:
             with self.subTest(model=model), tempfile.TemporaryDirectory() as directory:
                 config = {**self.config, 'model': model, 'reasoning_effort': effort, 'max_tokens': 30000}
+                if model == 'openrouter/openai/gpt-5.4':
+                    with self.assertRaises(ValueError):
+                        f.create_run(sample, config)
+                    config['temperature'] = None
                 run = f.create_run(sample, config)
                 self.assertEqual(run['sample']['manifest_hash'], original_hash)
                 self.assertEqual(run['model_provenance']['model'], model)
@@ -111,6 +116,12 @@ class Btf3Test(unittest.TestCase):
                         'order': [provider], 'allow_fallbacks': False, 'require_parameters': True})
                     self.assertEqual(request.get('reasoning_effort'), effort)
                     if effort is None: self.assertNotIn('reasoning_effort', request)
+                    if model == 'openrouter/openai/gpt-5.4':
+                        self.assertNotIn('temperature', request)
+                    else:
+                        self.assertEqual(request['temperature'], 0)
+                    self.assertNotIn('tools', request)
+                    self.assertNotIn('plugins', request['extra_body'])
                     payload = json.loads(request['transcript'])
                     return json.dumps({'item_hash': payload['item_hash'], 'probability': 0.5, 'explanation': 'Fixture.'}), {
                         'total_tokens': 10, 'cost_usd': 99}, {
@@ -125,6 +136,56 @@ class Btf3Test(unittest.TestCase):
                 with self.assertRaises(ValueError): asyncio.run(f.execute(path, complete))
         with self.assertRaises(ValueError):
             f.create_run(sample, {**self.config, 'model': 'openrouter/qwen/qwen3-30b-a3b-instruct-2507'})
+
+    def test_average_prepare_and_reuse_exact_saved_sample(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict('os.environ', {'FORECASTING_DATA_DIR': directory}):
+            f.write(Path(directory) / 'btf3/questions.json', self.bundle)
+            f.write(Path(directory) / 'btf3/truth.json', self.truth)
+            app = FastAPI(); app.include_router(api.router(api.demo_complete))
+            config = {**self.config, 'engine': 'average', 'agent_count': 5}
+            with TestClient(app) as client:
+                response = client.post('/forecasting/pilot', json={'count': 2, 'seed': 42, 'configuration': config})
+                self.assertEqual(response.status_code, 201, response.text)
+                run = response.json()
+                self.assertEqual(run['configuration'], config)
+                self.assertEqual(run['summary']['model_call_attempts'], 0)
+                saved = asyncio.run(f.execute(api.run_path(run['id']), api.demo_complete))
+                self.assertEqual(len(saved['attempts']), 10)
+                response = client.post('/forecasting/runs', json={'manifest_hash': run['manifest_hash'], 'configuration': config})
+                self.assertEqual(response.status_code, 201, response.text)
+                reused = response.json()
+                self.assertEqual(reused['manifest_hash'], run['manifest_hash'])
+                self.assertEqual(reused['results'], run['results'])
+                for endpoint, body in [('/pilot', {'count': 2, 'seed': 42}), ('/runs', {'manifest_hash': run['manifest_hash']})]:
+                    response = client.post('/forecasting' + endpoint, json={**body, 'configuration': {**config, 'agent_count': 2.5}})
+                    self.assertEqual(response.status_code, 422)
+
+    def test_revision_average_pilot_reuse_export_and_routing(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict('os.environ', {'FORECASTING_DATA_DIR': directory}):
+            f.write(Path(directory) / 'btf3/questions.json', self.bundle)
+            f.write(Path(directory) / 'btf3/truth.json', self.truth)
+            app = FastAPI(); app.include_router(api.router(api.demo_complete))
+            config = {**self.config, 'engine': 'revision_average', 'agent_count': 2,
+                      'model': 'openrouter/openai/gpt-oss-120b', 'reasoning_effort': 'medium'}
+            with TestClient(app) as client:
+                response = client.post('/forecasting/pilot', json={'count': 2, 'seed': 42, 'configuration': config})
+                self.assertEqual(response.status_code, 201, response.text)
+                run = response.json()
+                self.assertEqual(run['summary']['model_call_attempts'], 0)
+                saved = asyncio.run(f.execute(api.run_path(run['id']), api.demo_complete))
+                self.assertEqual(len(saved['attempts']), 8)
+                for attempt in saved['attempts']:
+                    self.assertEqual(attempt['request']['extra_body']['provider']['order'], ['groq'])
+                    self.assertEqual(attempt['request']['reasoning_effort'], 'medium')
+                    self.assertIn('historical background', attempt['request']['instructions'])
+                    self.assertNotIn('SECRET', attempt['request']['transcript'])
+                exported = client.get(f"/forecasting/runs/{run['id']}/export").json()
+                self.assertEqual(exported['summary']['completion_rate'], 1)
+                self.assertEqual(exported['results'][0]['initial_forecasts'], exported['results'][0]['revised_forecasts'])
+                reused = client.post('/forecasting/runs', json={'manifest_hash': run['manifest_hash'], 'configuration': config})
+                self.assertEqual(reused.status_code, 201, reused.text)
+                self.assertEqual(reused.json()['manifest_hash'], run['manifest_hash'])
+                self.assertEqual(reused.json()['summary']['model_call_attempts'], 0)
 
     def test_original_saved_run_remains_resumable_without_new_provenance_fields(self):
         sample = btf3.sample(self.bundle, 1, 42)

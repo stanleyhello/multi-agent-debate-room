@@ -178,8 +178,8 @@ def router(complete):
     async def pilot(request: PilotRequest):
         bundle = load(root() / 'btf3' / 'questions.json')
         try:
-            if request.configuration.get('engine') != 'single':
-                raise ValueError('The pilot supports single-agent runs.')
+            if request.configuration.get('engine') not in ('single', 'average', 'revision_average'):
+                raise ValueError('Choose single-agent, average or revision + average mode.')
             sample = btf3.sample(bundle, request.count, request.seed)
             all_truth = load(root() / 'btf3' / 'truth.json')
             truth = {item['item_id']: all_truth[item['item_id']] for item in sample['items']}

@@ -13,6 +13,7 @@ def api_key_name(model):
 
 
 ALLOWED_MODELS = {
+    "openrouter/openai/gpt-5.4",
     "gpt-6-luna",
     "gpt-6-sol",
     "claude-haiku-5-5",
