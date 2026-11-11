@@ -60,6 +60,9 @@ async def get_conn(request: Request):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+# for question generation endpoints
+app.include_router(question_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
