@@ -31,11 +31,11 @@ from providers import api_key_name
 from answer_format import (STRUCTURED_VERSION, decode as decode_answer,
                            request_settings as answer_settings, visible as visible_answer)
 from debate_engine import (DebateSettings, MultipleChoiceProtocol, debate_events, prediction,
-                           mmlu_settings, MMLU_PROTOCOL_VERSION, ConvergenceProtocol, CONVERGENCE_PROTOCOL_VERSION,
+                           mmlu_settings, MMLU_PROTOCOL_VERSION, ConvergenceProtocol, CollaborativeConvergenceProtocol, CONVERGENCE_PROTOCOL_VERSION,
                            ANSWER_PARSER_VERSION,
                            mmlu_instructions, MMLU_SHARED_PROMPT_VERSION)
 
-MULTI_AGENT_MODES = ('debate', 'convergence')
+MULTI_AGENT_MODES = ('debate', 'convergence', 'collaborative_convergence')
 COMPARISON_MODES = (*MULTI_AGENT_MODES, 'voting')
 
 DATASET = "TIGER-Lab/MMLU-Pro"
@@ -56,22 +56,27 @@ def root():
 
 
 def read(path):
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def write(path, value):
     """Replace atomically so a crash cannot leave half a result document."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    stream = tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False)
+    stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temp_name = stream.name
     try:
         with stream:
             json.dump(value, stream, ensure_ascii=False, allow_nan=False)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(stream.name, path)
-    finally:
-        if os.path.exists(stream.name):
-            os.unlink(stream.name)
+        
+        # The file is now fully closed after exiting the 'with' block, 
+        # allowing Windows to safely replace it!
+        os.replace(temp_name, path)
+    except Exception:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
 
 
 def lock(path):
@@ -233,7 +238,7 @@ def public_run(run):
 
 
 class EvaluationRequest(BaseModel):
-    mode: Literal['single', 'debate', 'convergence', 'voting'] = 'single'
+    mode: Literal['single', 'debate', 'convergence', 'collaborative_convergence','voting'] = 'single'
     agent_count: int = Field(default=3, ge=1, le=20, strict=True)
     model: str = "gpt-6-luna"
     count: int = Field(default=500, ge=1, le=12032, strict=True)
@@ -337,8 +342,11 @@ def create_run(request):
     # protocol behavior, prompts, and checkpoints.
     run['shared_prompt_version'] = MMLU_SHARED_PROMPT_VERSION
     run['prompt_version'] = {
-        'single': PROMPT_VERSION, 'voting': 'mmlu-pro-voting-v2',
-        'debate': 'mmlu-pro-debate-v4', 'convergence': 'mmlu-pro-convergence-v3',
+        'single': PROMPT_VERSION, 
+        'voting': 'mmlu-pro-voting-v2',
+        'debate': 'mmlu-pro-debate-v4', 
+        'convergence': 'mmlu-pro-convergence-v3',
+        'collaborative_convergence': 'mmlu-pro-debate-v4',
     }[request.mode] + ('-structured' if request.output_format == 'structured' else '')
     if request.mode in ('single', 'voting'):
         run['instructions'] = mmlu_instructions(request.output_format, independent=True)
@@ -513,17 +521,36 @@ async def request_debate(run, question, complete, save):
 
     result = {'question_id': question['question_id'], 'status': 'error', 'correct': False,
               'selected_option': None, 'response': '', 'usage': {}}
-    protocol = ConvergenceProtocol if run.get('mode') == 'convergence' else MultipleChoiceProtocol
+
+    # Initiate protocol instance based on mode
+    protocol_cls = (
+        CollaborativeConvergenceProtocol if run.get('mode') == 'collaborative_convergence'
+        else ConvergenceProtocol if run.get('mode') == 'convergence'
+        else MultipleChoiceProtocol
+    )
+    protocol_instance = protocol_cls(
+        run['prompts'][qid],
+        len(question['options']),
+        single_choice=run['prompt_version'] in (MMLU_PROTOCOL_VERSION, CONVERGENCE_PROTOCOL_VERSION),
+        output_format=run['configuration'].get('output_format', 'text'),
+        unified=run.get('shared_prompt_version') == MMLU_SHARED_PROMPT_VERSION
+    )
+
+    
     async for item in debate_events(
-        config, complete, protocol=protocol(run['prompts'][qid], len(question['options']),
-            single_choice=run['prompt_version'] in (MMLU_PROTOCOL_VERSION, CONVERGENCE_PROTOCOL_VERSION),
-            output_format=run['configuration'].get('output_format', 'text'),
-            unified=run.get('shared_prompt_version') == MMLU_SHARED_PROMPT_VERSION),
-        history=history, checkpoint=checkpoint, record_attempt=record_attempt,
-        generation_settings={'temperature': run['configuration']['temperature'],
-                             'max_tokens': run['configuration']['max_tokens'],
-                             **run['request_settings']},
+        config, 
+        complete, 
+        protocol=protocol_instance,
+        history=history, 
+        checkpoint=checkpoint, 
+        record_attempt=record_attempt,
+        generation_settings={
+            'temperature': run['configuration']['temperature'],
+            'max_tokens': run['configuration']['max_tokens'],
+            **run['request_settings']
+        }
     ):
+
         if item['type'] == 'message':
             result['finish_reason'] = item.get('finish_reason')
             if item['speaker'] == 'Judge' and item['valid']:
@@ -539,12 +566,28 @@ async def request_debate(run, question, complete, save):
     turns = run.get('debates', {}).get(qid, [])
     initial_valid = len(turns) >= 2 and all(t['valid'] for t in turns[:2])
     agreed = initial_valid and turns[0]['selected_option'] == turns[1]['selected_option']
-    result['initial_agreement'] = agreed if run.get('mode') == 'convergence' and initial_valid else None
+    result['initial_agreement'] = agreed if run.get('mode') in ('convergence', 'collaborative_convergence') and initial_valid else None
     result['judge_used'] = False
     if result['status'] == 'answered':
+        if run.get('mode') == 'collaborative_convergence':
+            # Check if they agreed in the final round
+            valid_turns = [t for t in reversed(turns) if t.get('valid')]
+            # Find latest round turns for A and B
+            latest_rounds = [t for t in turns if t.get('round') == max(r['round'] for r in turns if 'round' in r)]
+            agent_a_final = next((t['selected_option'] for t in latest_rounds if t['speaker'] == 'Agent A' and t['valid']), None)
+            agent_b_final = next((t['selected_option'] for t in latest_rounds if t['speaker'] == 'Agent B' and t['valid']), None)
+            
+            # If they match, use it. If they disagree, default safely to Agent A's independent baseline (which inherits the high single-agent accuracy).
+            selected = agent_a_final if (agent_a_final and agent_a_final == agent_b_final) else (agent_a_final or (valid_turns[0].get('selected_option') if valid_turns else None))
+            
+            final_turn = valid_turns[0] if valid_turns else (turns[-1] if turns else None)
+            result.update(selected_option=selected, response=final_turn.get('content', '') if final_turn else '',
+                          finish_reason=final_turn.get('finish_reason') if final_turn else 'stop', 
+                          correct=selected == question['answer'],
+                          resolution='collaborative_consensus' if (agent_a_final == agent_b_final) else 'fallback_to_agent_a')
         # A shutdown can happen after the judge checkpoint but before the batch
         # coordinator writes the question result. Rebuild it without another call.
-        if run.get('mode') == 'convergence' and agreed:
+        elif run.get('mode') == 'convergence' and agreed:
             selected = turns[0]['selected_option']
             result.update(selected_option=selected, response=f'Independent agreement: {selected}',
                           finish_reason=turns[1].get('finish_reason'), correct=selected == question['answer'],
@@ -656,7 +699,9 @@ async def execute(run_id, complete, handle):
     except asyncio.CancelledError:
         run["status"] = "interrupted"
         raise
-    except Exception:
+    except Exception as e:
+        import traceback
+        traceback.print_exc()  # This prints the real error to your terminal
         run.update(status="failed", error="Could not save or process this run. Check local storage.")
     finally:
         for task in active:
@@ -707,7 +752,7 @@ def router(complete, allowed_models):
         return dataset_info(await asyncio.to_thread(read, path)) if path.exists() else {"ready": False}
 
     @api.get('/debate-config')
-    async def default_debate_config(mode: Literal['debate', 'convergence'] = 'debate'):
+    async def default_debate_config(mode: Literal['debate', 'convergence', 'collaborative_convergence'] = 'debate'):
         return mmlu_settings(mode).model_dump()
 
     @api.post("/dataset")
@@ -719,7 +764,9 @@ def router(complete, allowed_models):
             return await asyncio.to_thread(ingest)
         except HTTPException:
             raise
-        except Exception:
+        except Exception as e:
+            import traceback
+            traceback.print_exc()  # This prints the real error to your terminal
             raise HTTPException(502, "Dataset import failed. Check internet access and installed evaluation dependencies, then retry.")
         finally:
             handle.close()
