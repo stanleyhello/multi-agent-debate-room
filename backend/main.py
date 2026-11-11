@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from db import debates
 from providers import api_key_name, ALLOWED_MODELS
-from debate_engine import AGENT_A_PROMPT, AGENT_B_PROMPT, JUDGE_PROMPT, DebateSettings, debate_events
+from debate_engine import AGENT_A_PROMPT, AGENT_B_PROMPT, JUDGE_PROMPT, CollaborativeConvergenceProtocol, DebateSettings, FreeFormProtocol, debate_events
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -150,6 +150,7 @@ def login(request: LoginRequest):
 
 class DebateRequest(DebateSettings):
     question: str = Field(min_length=1, max_length=10000)
+    mode: Literal['debate', 'convergence', 'collaborative_convergence'] = 'debate'
 
     @field_validator("question")
     @classmethod
@@ -205,8 +206,15 @@ async def complete(model, instructions, transcript, include_metadata=False, **se
     return content, usage
 
 async def stream_debate(request: DebateRequest):
+    # Dynamically route to CollaborativeConvergenceProtocol if convergence mode is selected 
+    if request.mode == 'collaborative_convergence':
+        protocol = CollaborativeConvergenceProtocol()
+    elif request.mode == 'convergence':
+        protocol = None
+    else:
+        protocol = FreeFormProtocol()
     # Persistence wraps the same engine used by MMLU; private prompts never reach clients.
-    async for item in debate_events(request, complete, capture_request=True):
+    async for item in debate_events(request, complete, protocol=protocol, capture_request=True):
         if item['type'] == 'message':
             item['request'] = {'system': item.pop('instructions')}
             item.pop('user_prompt', None)
