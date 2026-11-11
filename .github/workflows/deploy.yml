@@ -101,7 +101,7 @@ jobs:
           docker push "$image"
           digest=$(docker inspect --format='{{index .RepoDigests 0}}' "$image")
           # Preserve the existing public health API configuration; IAM changes are administrative setup.
-          gcloud run deploy debate-api --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-api@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=300 --quiet
+          gcloud run deploy debate-api --image="$digest" --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --service-account="debate-api@$GCP_PROJECT_ID.iam.gserviceaccount.com" --cpu=1 --memory=512Mi --min-instances=0 --max-instances=1 --concurrency=20 --timeout=60 --quiet
           api_url=$(gcloud run services describe debate-api --project="$GCP_PROJECT_ID" --region="$GCP_REGION" --format='value(status.url)')
           test -n "$api_url"
           echo "url=$api_url" >> "$GITHUB_OUTPUT"

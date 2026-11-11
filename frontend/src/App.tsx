@@ -1,19 +1,3 @@
-/*
-File Name:   App.tsx
-Feature:  Main application component with routing configuration
-
-Created On:  Around 25 OCT 2026
-Created By:  Thane Thompson
-AI Use Citation:
-Assistance Tool:  Github Copilot using GPT-6 Astra
-Scope of Help:  Convert from one page HTML to React SPA struction.
-
-Last Modified On: 11/10/2026
-Last Modified By:  Thane Thompson
-Change:  Added routing for ComponentsTemp page and legacy route redirects.
-*/
-
-
 import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
@@ -29,7 +13,6 @@ import FAQ from './pages/FAQ';
 import Contact from './pages/Contact';
 import DebateRoom from './pages/DebateRoom-02-Eave';
 import Login from './pages/Login';
-import ComponentsTemp from './pages/ComponentsTemp';
 import Evaluation from './Evaluation';
 import { AVAILABLE_MODELS } from './debate';
 import './mmlu.css';
@@ -61,7 +44,6 @@ function App() {
           <Route path="mmlu-evaluation" element={<div className="app-page mmlu-page"><Evaluation models={AVAILABLE_MODELS} /></div>} />
           <Route path="debate-room" element={<DebateRoom />} />
           <Route path="about" element={<About />} />
-          <Route path="components" element={<ComponentsTemp />} />
           <Route path="services" element={<LegacyRouteRedirect />} />
           <Route path="enhanced-debate" element={<EnhancedDebateLayout />}>
             <Route index element={<Navigate to="configuration" replace />} />

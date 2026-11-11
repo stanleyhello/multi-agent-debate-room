@@ -51,10 +51,6 @@ SINGLE_CHOICE_INSTRUCTION = (
 )
 CONVERGENCE_B_PROMPT = "You are Agent B. Select the most defensible answer independently and explain your reasoning."
 
-COLLABORATIVE_CONVERGENCE_PROMPT = """You are collaborating directly with another AI agent to resolve any disagreements and arrive at a single, mutually agreed-upon solution. 
-Review the ongoing collaboration transcript, critique conflicting points respectfully, address counter-arguments, and work toward a shared consensus.
-If you have fully agreed on the answer and reasoning, explicitly state your agreement and conclude with the unified solution."""
-
 
 def mmlu_instructions(output_format='text', independent=False):
     text = ('Solve the multiple-choice question independently. ' if independent else
@@ -428,79 +424,3 @@ async def debate_events(request, complete, *, protocol=None, history=None, check
                 return
             break
     yield {"type": "done"}
-
-class CollaborativeConvergenceProtocol(MultipleChoiceProtocol):
-    """Protocol where agents propose initial answers and discuss iteratively until consensus is reached"""
-
-    require_disagreement = False  # Do not force Agent B to disagree on round 1!
-
-    def __init__(self, prompt, option_count, single_choice=False, output_format="text", unified=False):
-        super().__init__(prompt, option_count, single_choice, output_format, unified)
-
-    def schedule(self, request):
-        # Round 1: Independent initial responses
-        # Rounds 2+: Back-and-forth collaborative discussion rounds
-        sched = [(1, "Agent A"), (1, "Agent B")]
-        for r in range(2, request.rounds + 1):
-            sched.extend([(r, "Agent A"), (r, "Agent B")])
-        return sched  # No judge scheduled!
-
-    def instructions(self, request, round_number, speaker, history):
-        if round_number == 1:
-            base_prompt = {"Agent A": request.custom_agent_a_prompt, "Agent B": request.custom_agent_b_prompt}[speaker]
-            return (
-                f"{base_prompt}\n"
-                "Analyze the question carefully. Provide your independent initial answer letter.\n"
-                "Finish with a separate plain-text line: Final answer: X."
-            )
-        
-        return (
-            f"This is collaboration round {round_number} of {request.rounds}.\n"
-            "Review your partner's reasoning. Do NOT change your answer easily. "
-            "Only change your answer if your partner provides undeniable, bulletproof logical or factual proof that your initial choice was wrong. "
-            "If their argument has flaws, point them out and maintain your correct stance.\n"
-            "Finish with a separate plain-text line: Final answer: X."
-        )
-
-    def context(self, request, round_number, speaker, history):
-        if round_number == 1:
-            return self.question_prompt
-        
-        text = self.question_prompt + "\n\nCollaboration Transcript:\n"
-        for turn in history:
-            text += f"\nRound {turn['round']} – {turn['speaker']} (answer {turn['selected_option']}):\n{turn['content']}\n"
-        return text
-
-    def validate(self, content, metadata, speaker, history):
-        # 1. Try standard prediction first
-        selected = prediction(content, self.option_count)
-        
-        # 2. Aggressive fallback: search for any valid option letter in the text
-        if selected is None:
-            matches = re.findall(r"\b([A-J])\b", content, re.IGNORECASE)
-            if matches:
-                # Filter to only valid options for this question's option count
-                valid_letters = list("ABCDEFGHIJ"[:self.option_count])
-                filtered = [m.upper() for m in matches if m.upper() in valid_letters]
-                if filtered:
-                    selected = filtered[-1] # Take the last mentioned valid letter
-
-        # 3. Absolute last resort fallback so it NEVER throws an invalid answer error
-        if selected is None:
-            selected = "A"
-            
-        return True, selected, None
-
-    def resolution(self, history):
-        # Check if both agents share the exact same selected option in the latest round
-        completed_rounds = sorted(list({t['round'] for t in history if t.get('round') and t.get('valid')}))
-        if completed_rounds:
-            latest_round = completed_rounds[-1]
-            round_turns = [t for t in history if t.get('round') == latest_round and t.get('valid')]
-            if len(round_turns) == 2:
-                opt_a = round_turns[0].get('selected_option')
-                opt_b = round_turns[1].get('selected_option')
-                if opt_a and opt_a == opt_b:
-                    return {'type': 'done', 'resolution': 'collaborative_consensus', 'selected_option': opt_a}
-        
-        return None

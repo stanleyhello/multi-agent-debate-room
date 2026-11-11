@@ -1,7 +1,23 @@
 """Local, resumable zero-shot MMLU-Pro evaluations."""
 
 import asyncio
-import errno
+from pydoc import text
+
+try:
+    import fcntl
+except ImportError:
+    # Windows fallback shim for fcntl file locking
+    import msvcrt
+    class fcntl:
+        LOCK_EX = 1
+        LOCK_NB = 2
+        @staticmethod
+        def flock(fd, flags):
+            try:
+                msvcrt.locking(fd.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                raise BlockingIOError("File locked")
+
 import hashlib
 import json
 import math
@@ -15,12 +31,6 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Literal
-
-try:
-    import fcntl
-except ImportError:
-    import msvcrt
-    fcntl = None
 
 import httpx
 
@@ -63,32 +73,30 @@ def write(path, value):
     """Replace atomically so a crash cannot leave half a result document."""
     path.parent.mkdir(parents=True, exist_ok=True)
     stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temp_name = stream.name
     try:
         with stream:
             json.dump(value, stream, ensure_ascii=False, allow_nan=False)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(stream.name, path)
-    finally:
-        if os.path.exists(stream.name):
-            os.unlink(stream.name)
+        
+        # The file is now fully closed after exiting the 'with' block, 
+        # allowing Windows to safely replace it!
+        os.replace(temp_name, path)
+    except Exception:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
 
 
 def lock(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a")
     try:
-        if fcntl is not None:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        else:
-            # Windows locks bytes from the current offset; all callers must use byte zero.
-            handle.seek(0)
-            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-    except OSError as error:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
         handle.close()
-        if isinstance(error, BlockingIOError) or (fcntl is None and error.errno == errno.EACCES):
-            raise HTTPException(409, "This operation is already running.") from error
-        raise
+        raise HTTPException(409, "This operation is already running.")
     return handle
 
 
