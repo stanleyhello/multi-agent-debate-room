@@ -18,6 +18,8 @@ from pydantic import BaseModel, Field, field_validator
 
 from db import debates
 from providers import api_key_name, ALLOWED_MODELS
+# for question generation endpoints
+from question_generator import router as question_router
 from debate_engine import AGENT_A_PROMPT, AGENT_B_PROMPT, JUDGE_PROMPT, DebateSettings, debate_events
 
 logger = logging.getLogger("uvicorn.error")
@@ -60,6 +62,9 @@ async def get_conn(request: Request):
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+# for question generation endpoints
+app.include_router(question_router)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
