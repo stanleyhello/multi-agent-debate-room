@@ -1,15 +1,31 @@
-"""Offline evaluation.py regression tests using temporary storage and fake completions.
+"""
+File Name:   test_evaluation.py
+Feature:  Offline Testing
+Description:  Module tests the evaluation logic for debates without persisting research data.
+Date Created: 2026-11-10
+Create By: Thane Thompson
+Modified:     
+Modified By:  
+
+AI Use Citation:
+Assistance Tool:  Github Copilot using GPT-6 Astra
+Scope of Help:  Used for implementing OpenAI debate question generation,
+structured output validation, duplicate detection, bounded retries, and API error handling.
 
 Covers ingestion, deterministic sampling, resume, scoring, voting and API validation.
 No production results or provider credentials are needed.
 """
 
 import asyncio
+import errno
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import httpx
 
@@ -24,6 +40,110 @@ def row(number, category="math", **extra):
     return ev.normalize({"question_id": number, "question": f"Test question {number}",
                          "options": ["One", "Two", "Three"], "answer": "B", "answer_index": 1,
                          "category": category, "cot_content": "SECRET TEST EXPLANATION", **extra})
+
+
+class FileLockTest(unittest.TestCase):
+    def test_native_lock_excludes_other_handles_and_processes_then_releases(self):
+        script = """
+import sys
+from pathlib import Path
+from fastapi import HTTPException
+import evaluation
+try:
+    handle = evaluation.lock(Path(sys.argv[1]))
+except HTTPException as error:
+    print(error.status_code)
+else:
+    print("acquired")
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            for content in ("", "existing lock marker"):
+                with self.subTest(content=content):
+                    path = Path(directory) / "test.lock"
+                    path.write_text(content)
+                    def child():
+                        return subprocess.run(
+                            [sys.executable, "-c", script, str(path)],
+                            cwd=Path(ev.__file__).parent, capture_output=True, text=True,
+                            check=True, timeout=15,
+                        ).stdout.strip()
+                    with ev.lock(path):
+                        with self.assertRaises(HTTPException) as raised:
+                            ev.lock(path)
+                        self.assertEqual(raised.exception.status_code, 409)
+                        self.assertEqual(child(), "409")
+                    self.assertEqual(child(), "acquired")
+                    with ev.lock(path):
+                        pass
+                    self.assertEqual(path.read_text(), content)
+
+    def test_windows_locks_byte_zero_without_waiting(self):
+        handle = Mock()
+        path = Mock()
+        path.open.return_value = handle
+        windows = SimpleNamespace(LK_NBLCK=2, locking=Mock())
+        with patch.object(ev, "fcntl", None), patch.object(ev, "msvcrt", windows, create=True):
+            self.assertIs(ev.lock(path), handle)
+        handle.seek.assert_called_once_with(0)
+        windows.locking.assert_called_once_with(handle.fileno.return_value, windows.LK_NBLCK, 1)
+        handle.close.assert_not_called()
+
+    def test_linux_retains_exclusive_nonblocking_flock(self):
+        handle = Mock()
+        path = Mock()
+        path.open.return_value = handle
+        posix = SimpleNamespace(LOCK_EX=2, LOCK_NB=4, flock=Mock())
+        with patch.object(ev, "fcntl", posix):
+            self.assertIs(ev.lock(path), handle)
+        posix.flock.assert_called_once_with(handle, posix.LOCK_EX | posix.LOCK_NB)
+        handle.close.assert_not_called()
+
+    def test_lock_errors_close_handles_and_only_contention_becomes_409(self):
+        for windows in (False, True):
+            for code in (errno.EACCES, errno.EAGAIN, errno.EBADF, errno.EIO):
+                with self.subTest(windows=windows, errno=code):
+                    error = OSError(code, "test locking failure")
+                    operation = Mock(side_effect=error)
+                    posix = SimpleNamespace(LOCK_EX=2, LOCK_NB=4, flock=operation)
+                    win = SimpleNamespace(LK_NBLCK=2, locking=operation)
+                    handle = Mock()
+                    path = Mock()
+                    path.open.return_value = handle
+                    with patch.object(ev, "fcntl", None if windows else posix), \
+                            patch.object(ev, "msvcrt", win, create=True):
+                        if code == errno.EAGAIN or (windows and code == errno.EACCES):
+                            with self.assertRaises(HTTPException) as raised:
+                                ev.lock(path)
+                            self.assertEqual(raised.exception.status_code, 409)
+                        else:
+                            with self.assertRaises(OSError) as raised:
+                                ev.lock(path)
+                            self.assertIs(raised.exception, error)
+                    handle.close.assert_called_once()
+
+
+class EvaluationStorageTest(unittest.TestCase):
+    def test_atomic_write_replaces_existing_data_without_leaving_temporary_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "nested" / "result.json"
+            ev.write(path, {"value": "old"})
+            ev.write(path, {"value": "new"})
+            self.assertEqual(ev.read(path), {"value": "new"})
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_failed_write_preserves_original_and_cleans_up_temporary_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "result.json"
+            ev.write(path, {"value": "old"})
+            with self.assertRaises(ValueError):
+                ev.write(path, {"value": float("nan")})
+            error = OSError(errno.EIO, "test replacement failure")
+            with patch.object(ev.os, "replace", side_effect=error):
+                with self.assertRaises(OSError) as raised:
+                    ev.write(path, {"value": "new"})
+            self.assertIs(raised.exception, error)
+            self.assertEqual(ev.read(path), {"value": "old"})
+            self.assertEqual(list(path.parent.iterdir()), [path])
 
 
 class EvaluationTest(unittest.TestCase):

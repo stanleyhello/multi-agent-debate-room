@@ -1,23 +1,7 @@
 """Local, resumable zero-shot MMLU-Pro evaluations."""
 
 import asyncio
-from pydoc import text
-
-try:
-    import fcntl
-except ImportError:
-    # Windows fallback shim for fcntl file locking
-    import msvcrt
-    class fcntl:
-        LOCK_EX = 1
-        LOCK_NB = 2
-        @staticmethod
-        def flock(fd, flags):
-            try:
-                msvcrt.locking(fd.fileno(), msvcrt.LK_NBLCK, 1)
-            except OSError:
-                raise BlockingIOError("File locked")
-
+import errno
 import hashlib
 import json
 import math
@@ -31,6 +15,12 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Literal
+
+try:
+    import fcntl
+except ImportError:
+    import msvcrt
+    fcntl = None
 
 import httpx
 
@@ -93,10 +83,17 @@ def lock(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a")
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            # Windows locks bytes from the current offset; all callers must use byte zero.
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError as error:
         handle.close()
-        raise HTTPException(409, "This operation is already running.")
+        if isinstance(error, BlockingIOError) or (fcntl is None and error.errno == errno.EACCES):
+            raise HTTPException(409, "This operation is already running.") from error
+        raise
     return handle
 
 
@@ -344,13 +341,12 @@ def create_run(request):
     # Only newly created runs opt in. Resumes preserve historical instructions,
     # protocol behavior, prompts, and checkpoints.
     run['shared_prompt_version'] = MMLU_SHARED_PROMPT_VERSION
-    run['shared_prompt_version'] = MMLU_SHARED_PROMPT_VERSION
     run['prompt_version'] = {
         'single': PROMPT_VERSION, 
         'voting': 'mmlu-pro-voting-v2',
         'debate': 'mmlu-pro-debate-v4', 
         'convergence': 'mmlu-pro-convergence-v3',
-        'collaborative_convergence': 'mmlu-pro-debate-v4',  # Add this line
+        'collaborative_convergence': 'mmlu-pro-debate-v4',
     }[request.mode] + ('-structured' if request.output_format == 'structured' else '')
     if request.mode in ('single', 'voting'):
         run['instructions'] = mmlu_instructions(request.output_format, independent=True)
@@ -527,7 +523,6 @@ async def request_debate(run, question, complete, save):
               'selected_option': None, 'response': '', 'usage': {}}
 
     # Initiate protocol instance based on mode
-    # Initiate protocol instance based on mode
     protocol_cls = (
         CollaborativeConvergenceProtocol if run.get('mode') == 'collaborative_convergence'
         else ConvergenceProtocol if run.get('mode') == 'convergence'
@@ -590,6 +585,18 @@ async def request_debate(run, question, complete, save):
                           finish_reason=final_turn.get('finish_reason') if final_turn else 'stop', 
                           correct=selected == question['answer'],
                           resolution='collaborative_consensus' if (agent_a_final == agent_b_final) else 'fallback_to_agent_a')
+        # A shutdown can happen after the judge checkpoint but before the batch
+        # coordinator writes the question result. Rebuild it without another call.
+        elif run.get('mode') == 'convergence' and agreed:
+            selected = turns[0]['selected_option']
+            result.update(selected_option=selected, response=f'Independent agreement: {selected}',
+                          finish_reason=turns[1].get('finish_reason'), correct=selected == question['answer'],
+                          resolution='agreement')
+        else:
+            judge = next(t for t in turns if t['speaker'] == 'Judge' and t['valid'])
+            result.update(selected_option=judge['selected_option'], response=judge['content'],
+                          finish_reason=judge.get('finish_reason'), correct=judge['selected_option'] == question['answer'],
+                          resolution='judge', judge_used=True)
     result['agent_a_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent A' and t['valid']), None)
     result['agent_b_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent B' and t['valid']), None)
     attempts = [a for a in run['attempts'] if a['question_id'] == question['question_id']]
