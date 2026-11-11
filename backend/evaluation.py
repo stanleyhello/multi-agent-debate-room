@@ -63,15 +63,20 @@ def write(path, value):
     """Replace atomically so a crash cannot leave half a result document."""
     path.parent.mkdir(parents=True, exist_ok=True)
     stream = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False)
+    temp_name = stream.name
     try:
         with stream:
             json.dump(value, stream, ensure_ascii=False, allow_nan=False)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(stream.name, path)
-    finally:
-        if os.path.exists(stream.name):
-            os.unlink(stream.name)
+        
+        # The file is now fully closed after exiting the 'with' block, 
+        # allowing Windows to safely replace it!
+        os.replace(temp_name, path)
+    except Exception:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
 
 
 def lock(path):
@@ -336,13 +341,12 @@ def create_run(request):
     # Only newly created runs opt in. Resumes preserve historical instructions,
     # protocol behavior, prompts, and checkpoints.
     run['shared_prompt_version'] = MMLU_SHARED_PROMPT_VERSION
-    run['shared_prompt_version'] = MMLU_SHARED_PROMPT_VERSION
     run['prompt_version'] = {
         'single': PROMPT_VERSION, 
         'voting': 'mmlu-pro-voting-v2',
         'debate': 'mmlu-pro-debate-v4', 
         'convergence': 'mmlu-pro-convergence-v3',
-        'collaborative_convergence': 'mmlu-pro-debate-v4',  # Add this line
+        'collaborative_convergence': 'mmlu-pro-debate-v4',
     }[request.mode] + ('-structured' if request.output_format == 'structured' else '')
     if request.mode in ('single', 'voting'):
         run['instructions'] = mmlu_instructions(request.output_format, independent=True)
@@ -519,7 +523,6 @@ async def request_debate(run, question, complete, save):
               'selected_option': None, 'response': '', 'usage': {}}
 
     # Initiate protocol instance based on mode
-    # Initiate protocol instance based on mode
     protocol_cls = (
         CollaborativeConvergenceProtocol if run.get('mode') == 'collaborative_convergence'
         else ConvergenceProtocol if run.get('mode') == 'convergence'
@@ -582,6 +585,18 @@ async def request_debate(run, question, complete, save):
                           finish_reason=final_turn.get('finish_reason') if final_turn else 'stop', 
                           correct=selected == question['answer'],
                           resolution='collaborative_consensus' if (agent_a_final == agent_b_final) else 'fallback_to_agent_a')
+        # A shutdown can happen after the judge checkpoint but before the batch
+        # coordinator writes the question result. Rebuild it without another call.
+        elif run.get('mode') == 'convergence' and agreed:
+            selected = turns[0]['selected_option']
+            result.update(selected_option=selected, response=f'Independent agreement: {selected}',
+                          finish_reason=turns[1].get('finish_reason'), correct=selected == question['answer'],
+                          resolution='agreement')
+        else:
+            judge = next(t for t in turns if t['speaker'] == 'Judge' and t['valid'])
+            result.update(selected_option=judge['selected_option'], response=judge['content'],
+                          finish_reason=judge.get('finish_reason'), correct=judge['selected_option'] == question['answer'],
+                          resolution='judge', judge_used=True)
     result['agent_a_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent A' and t['valid']), None)
     result['agent_b_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent B' and t['valid']), None)
     attempts = [a for a in run['attempts'] if a['question_id'] == question['question_id']]
