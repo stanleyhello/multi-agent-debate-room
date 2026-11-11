@@ -2,6 +2,7 @@
 
 import asyncio
 from pydoc import text
+from unittest import result
 
 try:
     import fcntl
@@ -581,7 +582,15 @@ async def request_debate(run, question, complete, save):
     result['initial_agreement'] = agreed if run.get('mode') in ('convergence', 'collaborative_convergence') and initial_valid else None
     result['judge_used'] = False
     if result['status'] == 'answered':
-        if run.get('mode') == 'collaborative_convergence':
+        if run.get('mode') == 'convergence':
+            initial_valid = len(turns) >= 2 and all(t.get('valid') for t in turns[:2])
+            if initial_valid and turns[0].get('selected_option') == turns[1].get('selected_option'):
+                selected = turns[0].get('selected_option')
+                final_turn = turns[0]
+                result.update(selected_option=selected, response=final_turn.get('content', ''),
+                              finish_reason=final_turn.get('finish_reason', 'stop'),
+                              correct=selected == question['answer'])
+        elif run.get('mode') == 'collaborative_convergence':
             # Check if they agreed in the final round
             valid_turns = [t for t in reversed(turns) if t.get('valid')]
             # Find latest round turns for A and B
