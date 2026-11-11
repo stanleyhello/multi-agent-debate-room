@@ -1,3 +1,21 @@
+"""
+File Name:   test_main.py
+Feature:  Offline Testing
+Description:  Module tests the main application.
+Covers ingestion, deterministic sampling, resume, scoring, voting and API validation.
+No production results or provider credentials are needed.
+
+Date Created:  UNK
+Create By: Stanley He
+
+Modified:   11/10/2026
+Modified By:  Thane Thompson
+AI Use Citation:
+Assistance Tool:  Github Copilot using GPT-6 Astra
+Scope of Help:  Add def test_generator_cors_allows_json_content()
+"""
+
+
 import asyncio
 import json
 import unittest
@@ -25,6 +43,13 @@ class HealthTest(unittest.TestCase):
 
     def test_unrelated_origin_is_not_allowed(self):
         self.assertNotIn('access-control-allow-origin', self.client.get('/health', headers={'Origin': 'https://example.com'}).headers)
+# Test CORS preflight for the question generator endpoint
+    def test_generator_cors_allows_json_content(self):
+        response = self.client.options('/api/components/questions/generate', headers={
+            'Origin': 'http://127.0.0.1:5173', 'Access-Control-Request-Method': 'POST',
+            'Access-Control-Request-Headers': 'content-type',
+        })
+        self.assertEqual(response.status_code, 200)
 
 
 class LoginTest(unittest.TestCase):
@@ -32,9 +57,11 @@ class LoginTest(unittest.TestCase):
         self.client = TestClient(app)
 
     def test_correct_pin(self):
-        with patch.dict('os.environ', {'SITE_PIN': '123456'}):
+        with patch.dict('os.environ', {'SITE_PIN': '123456'}, clear=True):
             #logging in with a valid pin should return a 200 response
-            self.assertEqual(self.client.post('/login', json={'pin': '123456'}).status_code, 200)
+            response = self.client.post('/login', json={'pin': '123456'})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {'status': 'ok'})
 
     def test_wrong_or_unset_pin(self):
         with patch.dict('os.environ', {'SITE_PIN': '123456'}):
