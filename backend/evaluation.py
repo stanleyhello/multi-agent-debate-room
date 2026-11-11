@@ -1,7 +1,7 @@
 """Local, resumable zero-shot MMLU-Pro evaluations."""
 
 import asyncio
-import fcntl
+import errno
 import hashlib
 import json
 import math
@@ -15,6 +15,12 @@ import time
 from datetime import datetime, timezone
 from uuid import uuid4
 from typing import Literal
+
+try:
+    import fcntl
+except ImportError:
+    import msvcrt
+    fcntl = None
 
 import httpx
 
@@ -56,25 +62,33 @@ def read(path):
 def write(path, value):
     """Replace atomically so a crash cannot leave half a result document."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as stream:
-        try:
+    stream = tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False)
+    try:
+        with stream:
             json.dump(value, stream, ensure_ascii=False, allow_nan=False)
             stream.flush()
             os.fsync(stream.fileno())
-            os.replace(stream.name, path)
-        finally:
-            if os.path.exists(stream.name):
-                os.unlink(stream.name)
+        os.replace(stream.name, path)
+    finally:
+        if os.path.exists(stream.name):
+            os.unlink(stream.name)
 
 
 def lock(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     handle = path.open("a")
     try:
-        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            # Windows locks bytes from the current offset; all callers must use byte zero.
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+    except OSError as error:
         handle.close()
-        raise HTTPException(409, "This operation is already running.")
+        if isinstance(error, BlockingIOError) or (fcntl is None and error.errno == errno.EACCES):
+            raise HTTPException(409, "This operation is already running.") from error
+        raise
     return handle
 
 
