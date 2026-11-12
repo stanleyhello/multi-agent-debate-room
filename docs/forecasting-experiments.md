@@ -1,6 +1,6 @@
 # BTF-3 forecasting pilot
 
-The `/forecasting-evaluation` page is a minimal single-agent research tool. It
+The `/forecasting-evaluation` page is a minimal single-agent, average and revision + average research tool. It
 uses MMLU's styles, the existing provider interface, and evaluation storage
 helpers. User-authorized local pilots are recorded below; no deployment has been made.
 
@@ -8,12 +8,42 @@ helpers. User-authorized local pilots are recorded below; no deployment has been
 
 - Worktree: `/private/tmp/forecasting-experiments`, branch `codex/forecasting-experiments`.
 - Page: http://127.0.0.1:5173/forecasting-evaluation
-- Defaults: 20 questions, seed 42, `openrouter/openai/gpt-oss-20b`, temperature 0,
-  maximum 4096 output tokens, low reasoning effort.
+- Defaults: 20 questions, seed 42, `openrouter/openai/gpt-oss-120b`, temperature 0,
+  maximum 30,000 output tokens, medium reasoning effort. The effort selector is
+  visible beside the model in every mode.
 - **Prepare pilot** saves the exact questions and settings without model calls.
+- **Evaluation format → Average** makes 1–20 independent forecasts per question
+  (default 3), using the selected model and settings for every agent. Calls run
+  sequentially with identical isolated prompts; agents never see other answers.
+  The result is the arithmetic mean, with no judge or debate. If any member is
+  invalid, the question is invalid rather than averaging only the valid members.
+  Expand a result to see each agent's probability and explanation. At temperature
+  0, identical requests may produce identical forecasts; temperature remains an
+  explicit user setting, with no automatic change when selecting Average.
+- **Evaluation format → Revision + Average** uses 2–20 agents (default 3).
+  The first round uses exactly the same isolated prompts as Average. Each agent
+  then receives its own initial probability/explanation plus every other agent's
+  initial probability/explanation and revises once. All revisions use the same
+  initial-round snapshot, even though requests execute sequentially. Peer
+  outputs are fallible opinions, not new verified evidence; retaining the
+  initial probability is allowed and consensus is not required. There is no
+  judge or confidence weighting. The final result is the arithmetic mean of
+  the revised probabilities, requiring all revisions to be valid. An invalid
+  initial forecast skips that question's revision round and marks it invalid.
+  Both rounds, their explanations, and initial/final means remain inspectable.
+  A full run uses `questions × agents × 2` calls before any explicit error retries.
+  Stage-aware checkpoints preserve completed calls when resuming. Revision
+  instructions and `revision-average-v1` are saved and bound to the run hash;
+  existing runs and first-round prompts retain their original hashes.
+  Inspired by [Du et al.'s MMLU generation protocol](https://github.com/composable-models/llm_multiagent_debate/blob/main/mmlu/gen_mmlu.py),
+  implemented with the existing provider and storage interfaces rather than
+  copied research scripts. Revised probabilities replace their final-answer vote.
+- **Question set** can reuse an exact saved sample, including the 500-question
+  evaluation that excludes the pilot events. Re-entering count 500 / seed 42 as
+  a new sample does not reproduce that excluded-event selection.
 - Expand a question to inspect its criteria and historical background.
-- **Start pilot** makes one paid OpenRouter request per question. Default: 20
-  sequential calls, at most 81,920 requested output tokens total. Actual cost
+- **Start pilot** makes one paid OpenRouter request per question per agent per round. Single-agent default: 20
+  sequential calls, at most 600,000 requested output tokens total. Actual cost
   depends on provider pricing and usage; no fixed dollar estimate is guaranteed.
 - Keep the backend running. Saved runs can be reopened; interrupted/failed calls
   require explicit **Resume / retry failed calls** and may incur another charge.
@@ -44,11 +74,15 @@ verified. Original GPT-oss-20b pilots used automatic provider routing. No browsi
 a claim of guaranteed contamination freedom or full BTF leaderboard reproduction.
 Qwen3.7 Flash is not offered because its release postdates these forecast dates.
 The page also supports GPT-oss-120b (medium effort by default, Groq) and
-Qwen3-30B-A3B-Instruct-2507 (no reasoning-effort parameter, Nebius FP8).
+Qwen3-30B-A3B-Instruct-2507 (no reasoning-effort parameter, Nebius FP8), and
+GPT-5.4 (medium effort by default, OpenAI). GPT-5.4 requests omit temperature
+because the reasoning endpoint does not support it; the saved configuration
+records `temperature: null` as provider default. Other models retain their
+explicit temperature. The initial forecasting prompt is unchanged across models.
 New-model runs pin those providers with fallbacks disabled and parameter support
 required. Pinning a provider does not independently verify its serving checkpoint.
 Model release provenance and provider routing are saved and hashed with each run;
-the original question manifest remains unchanged across all three models.
+the original question manifest remains unchanged across models.
 The new model defaults allow 30,000 output tokens, including any thinking.
 Original saved runs retain their settings and remain readable/resumable.
 
@@ -78,10 +112,11 @@ From `frontend`, run `npm run dev`. Background tasks and filesystem checkpoints
 are local only; this is not durable Cloud Run execution. Existing MMLU artifacts
 and unrelated dirty worktrees were preserved.
 
-The earlier ForecastBench adapter, manual review CLI and ensemble runner remain
-backend-only experiments. Their no-evidence protocol is separate; the page no
-longer exposes demo/import/ensemble/comparison workflows. Additional interaction
-methods and final evaluation design remain undecided.
+The earlier ForecastBench adapter and manual review CLI remain backend-only
+experiments. Their no-evidence protocol is separate. Legacy `ensemble` runs retain
+their fixed three-agent behavior; configurable runs use `engine: average` or
+`engine: revision_average` and an explicit `agent_count`. The page does not expose
+demo/import/comparison workflows. Other interaction methods remain undecided.
 
 ## Verification
 

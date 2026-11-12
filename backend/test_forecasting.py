@@ -187,6 +187,54 @@ class ForecastingTest(unittest.TestCase):
                 self.assertEqual(result['status'], 'completed')
         asyncio.run(scenario())
 
+    def test_average_configurable_count_isolation_and_resume(self):
+        async def scenario(values):
+            original, truth = self.fixture(count=1)
+            run = f.create_run(original['sample'], {**CONFIG, 'engine': 'average', 'agent_count': len(values)})
+            calls = 0
+            async def provider(**request):
+                nonlocal calls
+                calls += 1
+                if calls == 2:
+                    raise RuntimeError('Transient failure')
+                return answer(request, values[0] if calls == 1 else values[calls - 2])
+            complete = AsyncMock(side_effect=provider)
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'run.json'
+                f.write(path, run)
+                interrupted = await f.execute(path, complete)
+                self.assertEqual(interrupted['status'], 'needs_explicit_retry')
+                await f.execute(path, complete)
+                self.assertEqual(calls, 2)
+                result = await f.execute(path, complete, retry_errors=True)
+                await f.execute(path, complete)
+                self.assertEqual(calls, len(values) + 1)
+                self.assertEqual(len({json.dumps(c.kwargs, sort_keys=True) for c in complete.call_args_list}), 1)
+                row = next(iter(result['results'].values()))
+                self.assertEqual(row['initial_forecasts'], [p if isinstance(p, float) else None for p in values])
+                if all(isinstance(p, float) for p in values):
+                    self.assertAlmostEqual(row['probability'], sum(values) / len(values))
+                    self.assertEqual(f.score(result, truth)['completion_rate'], 1)
+                else:
+                    self.assertIsNone(row['probability'])
+                    self.assertEqual(row['stop_reason'], 'invalid_member_no_partial_mean')
+                    self.assertEqual(f.score(result, truth)['invalid_count'], 1)
+        for values in ([0.1, 0.7], [0.1, 0.2, 0.3, 0.8, 0.9], [0.1, '80%', 0.3, 0.8]):
+            with self.subTest(values=values):
+                asyncio.run(scenario(values))
+
+    def test_average_rejects_invalid_agent_counts_and_binds_count_to_run(self):
+        original, _ = self.fixture(count=1)
+        for count in (None, True, 0, -1, 21, 2.5, '3'):
+            with self.subTest(count=count), self.assertRaises(ValueError):
+                f.create_run(original['sample'], {**CONFIG, 'engine': 'average', 'agent_count': count})
+        with self.assertRaises(ValueError):
+            f.create_run(original['sample'], {**CONFIG, 'engine': 'average'})
+        for count in (1, 20):
+            run = f.create_run(original['sample'], {**CONFIG, 'engine': 'average', 'agent_count': count})
+            run['configuration']['agent_count'] += 1
+            self.assertNotEqual(run['input_hash'], f.input_hash(run))
+
     def test_paired_improvement_and_truth_revision_binding(self):
         baseline, truth = self.fixture('single', 2)
         engine = f.create_run(baseline['sample'], {**CONFIG, 'engine': 'ensemble'})

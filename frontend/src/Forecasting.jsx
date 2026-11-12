@@ -1,9 +1,13 @@
-/** Minimal single-agent forecasting pilot; shares MMLU's layout and styles. */
+/** Minimal forecasting experiments; shares MMLU's layout and styles. */
 import React, { useEffect, useRef, useState } from 'react';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const number = (value, digits = 3) => value == null ? '—' : Number(value).toFixed(digits);
 const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
+const modeLabel = config => config.engine === 'revision_average'
+  ? `Revision + Average · ${config.agent_count} agents`
+  : config.engine === 'average' || config.engine === 'ensemble'
+    ? `Average · ${config.agent_count ?? 3} agents` : 'Single agent';
 const runStatus = run => run.status === 'completed' && run.summary.invalid_count > 0
   ? 'Finished with invalid forecasts' : run.status;
 const attemptError = attempt => attempt.metadata?.finish_reason === 'length'
@@ -22,18 +26,27 @@ async function request(path, body) {
 export default function Forecasting() {
   const [dataset, setDataset] = useState(null);
   const [overview, setOverview] = useState({ runs: [], live_execution_enabled: false });
-  const [model, setModel] = useState('openrouter/openai/gpt-oss-20b');
+  const [model, setModel] = useState('openrouter/openai/gpt-oss-120b');
+  const [engine, setEngine] = useState('single');
+  const [agentCount, setAgentCount] = useState(3);
+  const [sampleHash, setSampleHash] = useState('');
   const [count, setCount] = useState(20);
   const [seed, setSeed] = useState(42);
   const [temperature, setTemperature] = useState(0);
-  const [tokens, setTokens] = useState(4096);
-  const [reasoning, setReasoning] = useState('low');
+  const [tokens, setTokens] = useState(30000);
+  const [reasoning, setReasoning] = useState('medium');
   const [run, setRun] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selected = useRef(null);
   const modelOption = dataset?.model_options?.[model];
+  const supportsTemperature = modelOption?.supports_temperature !== false;
   const supportsReasoning = modelOption?.reasoning !== false;
+  const samples = (overview.samples || []).filter(s => s.dataset === 'futuresearch-ai/BTF-3');
+  const sample = samples.find(s => s.manifest_hash === sampleHash);
+  const questionCount = sample?.question_count ?? Number(count);
+  const multipleAgents = engine === 'average' || engine === 'revision_average';
+  const callCount = questionCount * (multipleAgents ? Number(agentCount) : 1) * (engine === 'revision_average' ? 2 : 1);
 
   function changeModel(value) {
     setModel(value);
@@ -78,10 +91,14 @@ export default function Forecasting() {
   async function prepare(event) {
     event.preventDefault();
     await act(async () => {
-      selectRun(await request('/pilot', { count: Number(count), seed: Number(seed), configuration: {
-        model, engine: 'single', temperature: Number(temperature), max_tokens: Number(tokens),
+      const configuration = {
+        model, engine, temperature: supportsTemperature ? Number(temperature) : null, max_tokens: Number(tokens),
         reasoning_effort: supportsReasoning ? reasoning || null : null,
-      } }));
+        ...(multipleAgents ? { agent_count: Number(agentCount) } : {}),
+      };
+      selectRun(await request(sampleHash ? '/runs' : '/pilot', sampleHash
+        ? { manifest_hash: sampleHash, configuration }
+        : { count: Number(count), seed: Number(seed), configuration }));
       await refresh();
     });
   }
@@ -90,43 +107,59 @@ export default function Forecasting() {
 
   return <section aria-label="Forecasting evaluation">
     <h2 className="evaluation-title">Forecasting</h2>
-    <p>BTF-3 · Single-agent pilot · Brier score (lower is better).</p>
+    <p>BTF-3 · Brier score (lower is better).</p>
     {error && <p role="alert" className="error">{error}</p>}
     <p>{dataset?.ready ? `${dataset.question_count.toLocaleString()} binary questions loaded. Uses the supplied historical background; no browsing.`
       : dataset ? 'BTF-3 is not loaded on this backend.' : 'Loading questions…'}</p>
     <form onSubmit={prepare}>
       <div className="evaluation-controls">
+        <label>Evaluation format<select value={engine} disabled={busy} onChange={e => {
+          setEngine(e.target.value);
+          if (e.target.value === 'revision_average' && Number(agentCount) < 2) setAgentCount(2);
+        }}>
+          <option value="single">Single agent</option><option value="average">Average</option>
+          <option value="revision_average">Revision + Average</option>
+        </select></label>
+        {multipleAgents && <label>Number of agents<input type="number" min={engine === 'revision_average' ? 2 : 1} max="20" step="1" required
+          value={agentCount} disabled={busy} onChange={e => setAgentCount(e.target.value)} /></label>}
         <label>Model<select aria-label="Model" value={model} disabled={busy} onChange={e => changeModel(e.target.value)}>
           {(dataset?.models || [model]).map(m => <option key={m} value={m}>{m.replace('openrouter/', '')}</option>)}
         </select></label>
-        <label>Questions<input type="number" min="1" max={dataset?.question_count || 1471} required value={count}
-          disabled={busy} onChange={e => setCount(e.target.value)} /></label>
-        <label>Sample seed<input type="number" min="0" max="2147483647" required value={seed}
-          disabled={busy} onChange={e => setSeed(e.target.value)} /></label>
-      </div>
-      <p className="hint">The same count and seed reuse the same questions.</p>
-      <details><summary>Model settings</summary><div className="evaluation-controls">
-        <label>Temperature<input type="number" min="0" max="2" step="0.1" required value={temperature} disabled={busy} onChange={e => setTemperature(e.target.value)} /></label>
-        <label>Maximum output tokens (includes thinking)<input type="number" min="1" max="32768" required value={tokens} disabled={busy} onChange={e => setTokens(e.target.value)} /></label>
         {supportsReasoning && <label>Reasoning effort<select value={reasoning} disabled={busy} onChange={e => setReasoning(e.target.value)}>
           <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="">Provider default</option>
         </select></label>}
+        {samples.length > 0 && <label>Question set<select value={sampleHash} disabled={busy} onChange={e => setSampleHash(e.target.value)}>
+          <option value="">New sample</option>
+          {samples.map(s => <option key={s.manifest_hash} value={s.manifest_hash}>{s.question_count} questions · {s.split} · seed {s.seed} · {s.manifest_hash.slice(0, 8)}</option>)}
+        </select></label>}
+        {!sampleHash && <><label>Questions<input type="number" min="1" max={dataset?.question_count || 1471} required value={count}
+          disabled={busy} onChange={e => setCount(e.target.value)} /></label>
+        <label>Sample seed<input type="number" min="0" max="2147483647" required value={seed}
+          disabled={busy} onChange={e => setSeed(e.target.value)} /></label></>}
+      </div>
+      <p className="hint">{sampleHash ? 'Reuses the exact saved questions.' : 'The same count and seed reuse the same questions.'}</p>
+      {engine === 'average' && <p className="hint">Agents use the same model and settings and answer independently. The final probability is their arithmetic mean. All agents must return valid forecasts.</p>}
+      {engine === 'revision_average' && <p className="hint">Agents answer independently, then each sees every other agent’s initial probability and explanation and revises once. The final probability is the mean of their revised forecasts. All initial and revised forecasts must be valid.</p>}
+      <details><summary>Model settings</summary><div className="evaluation-controls">
+        {supportsTemperature ? <label>Temperature<input type="number" min="0" max="2" step="0.1" required value={temperature} disabled={busy} onChange={e => setTemperature(e.target.value)} /></label>
+          : <span className="eval-hint">Temperature: provider default (not configurable for this model).</span>}
+        <label>Maximum output tokens (includes thinking)<input type="number" min="1" max="32768" required value={tokens} disabled={busy} onChange={e => setTokens(e.target.value)} /></label>
       </div>
         {!supportsReasoning && <p className="hint">This Instruct model has no thinking mode.</p>}
         {modelOption?.provider && <p className="hint">Provider: {modelOption.provider} · fallback disabled</p>}
       </details>
       <button disabled={busy || !dataset?.ready} type="submit">Prepare pilot</button>
-      <p className="hint">Preview {count} questions before starting {count} paid model calls.</p>
+      <p className="hint">Preview {questionCount} questions before starting {callCount} paid model calls.</p>
     </form>
     <div className="saved-runs">
       <label>Saved runs<select value={run?.id || ''} disabled={busy} onChange={e => act(() => openRun(e.target.value))}>
         <option value="">Select a run</option>
-        {runs.map(r => <option key={r.id} value={r.id}>{r.configuration.model.replace('openrouter/', '')} · {r.configuration.reasoning_effort || 'no effort setting'} · {r.question_count} questions · {runStatus(r)} · {r.id.slice(0, 8)}</option>)}
+        {runs.map(r => <option key={r.id} value={r.id}>{modeLabel(r.configuration)} · {r.configuration.model.replace('openrouter/', '')} · {r.configuration.reasoning_effort || 'no effort setting'} · {r.question_count} questions · {runStatus(r)} · {r.id.slice(0, 8)}</option>)}
       </select></label>
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Refresh</button>
     </div>
     {run && <article>
-      <p className="status">{runStatus(run)} · {run.question_count} questions · {run.configuration.model.replace('openrouter/', '')}</p>
+      <p className="status">{runStatus(run)} · {modeLabel(run.configuration)} · {run.question_count} questions · {run.configuration.model.replace('openrouter/', '')}</p>
       <p className="hint">{run.configuration.reasoning_effort || 'No'} reasoning effort · {run.configuration.max_tokens} max output tokens{run.provider_routing && ` · ${run.provider_routing.order.join(', ')} · fallback disabled`}</p>
       <p><strong>Brier: {number(run.summary.mean_brier_completed)}</strong> · Completed: {percent(run.summary.completion_rate)} · Invalid: {run.summary.invalid_count} · Calls: {run.summary.model_call_attempts} · Known cost: ${number(run.summary.known_cost_usd, 4)}{run.summary.cost_missing_calls > 0 && ` (${run.summary.cost_missing_calls} calls missing cost)`}</p>
       <p className="hint">A constant 50% forecast scores 0.250. Scores above cover valid completed answers only.</p>
@@ -143,8 +176,14 @@ export default function Forecasting() {
         <tbody>{run.results.map(item => <tr key={item.item_id}>
           <td><details><summary>{item.question}</summary>
             <p>Forecast date: {item.forecast_date}</p><p>{item.resolution_criteria}</p><p>{item.background}</p>
-            {item.explanation?.map((text, i) => <p key={i}>{text}</p>)}
-            {run.attempts.filter(a => a.item_id === item.item_id && a.status !== 'answered').map((a, i) => <p key={i}>{attemptError(a)}</p>)}
+            {run.configuration.engine === 'revision_average' ? <>
+              <p>Initial mean: {percent(item.initial_mean)} · Revised mean: {percent(item.probability)}</p>
+              {item.initial_forecasts?.map((p, i) => <div key={i}>
+                <p><strong>Agent {i + 1} initial: {percent(p)} · </strong>{item.initial_explanations?.[i] || 'No valid forecast.'}</p>
+                <p><strong>Agent {i + 1} revised: {percent(item.revised_forecasts?.[i])} · </strong>{item.explanation?.[i] || (item.stop_reason === 'revision_skipped_invalid_initial' ? 'Revision skipped because an initial forecast was invalid.' : 'No valid forecast.')}</p>
+              </div>)}
+            </> : item.explanation?.map((text, i) => <p key={i}>{run.configuration.engine !== 'single' && <strong>Agent {i + 1}: {percent(item.initial_forecasts?.[i])} · </strong>}{text || 'No valid forecast.'}</p>)}
+            {run.attempts.filter(a => a.item_id === item.item_id && a.status !== 'answered').map((a, i) => <p key={i}>{a.stage && `Agent ${a.agent + 1} · ${a.stage}: `}{attemptError(a)}</p>)}
           </details></td><td>{percent(item.probability)}</td><td>{item.outcome == null ? '—' : item.outcome === 1 ? 'Yes' : 'No'}</td><td>{number(item.brier)}</td><td>{item.status === 'invalid' && run.attempts.some(a => a.item_id === item.item_id && a.metadata?.finish_reason === 'length') ? 'Token limit reached' : item.status}</td>
         </tr>)}</tbody></table></div>
     </article>}

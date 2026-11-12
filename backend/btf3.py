@@ -23,6 +23,13 @@ MODELS = [{'model': MODEL, 'checkpoint': 'gpt-oss-20b', 'released_at': '2025-08-
 # Keep the original dataset manifest stable. Additional model eligibility belongs
 # to each run, so existing pilots keep exactly the same manifest and scoring keys.
 MODEL_OPTIONS = {
+    'openrouter/openai/gpt-5.4': {
+        'provenance': {'model': 'openrouter/openai/gpt-5.4',
+                       'checkpoint': 'gpt-5.4-2026-03-05', 'released_at': '2026-03-05',
+                       'serving_checkpoint_verified': False, 'tools_disabled': True,
+                       'provenance_url': 'https://developers.openai.com/api/docs/models/gpt-5.4'},
+        'reasoning': True, 'supports_temperature': False, 'default_effort': 'medium',
+        'default_max_tokens': 30000, 'provider': 'openai'},
     MODEL: {'provenance': MODELS[0], 'reasoning': True, 'default_effort': 'low',
             'default_max_tokens': 4096, 'provider': None},
     'openrouter/openai/gpt-oss-120b': {
