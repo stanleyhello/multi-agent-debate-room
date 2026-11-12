@@ -19,6 +19,7 @@ browser request.
 1. Put your API key in `backend/.env` as `OPENAI_API_KEY=your_key`. A placeholder
    file is provided locally; for a fresh checkout, copy `backend/.env.example`
    to `backend/.env`. The real `.env` file is ignored by Git.
+   Also configure `SITE_PIN` for the existing PIN page gate.
 2. Install backend dependencies and start the API from the repository root:
 
    macOS / Linux:
@@ -66,10 +67,95 @@ footer. The working debate UI lives in
 The application is English-only, with static page content in
 `frontend/src/content.json` and no translation framework or language selector.
 `/` displays Home; the other pages use `/about`, `/enhanced-debate/configuration`,
-`/debate-archive`, `/findings`, `/faq`, and `/contact`. Old `/en/...` and `/es/...` bookmarks
+`/debate-archive`, `/components`, `/findings`, `/faq`, and `/contact`. Old `/en/...` and `/es/...` bookmarks
 redirect to the corresponding English route, preserving query strings and hashes.
 Old `/testimonials` links redirect to `/findings`.
 Old `/services` links redirect to `/enhanced-debate/configuration`.
+
+### Components: 50/50 Debate Question Generator
+
+Open **Components** at `/components` after signing in. The reusable
+`frontend/src/components/50-50qs.tsx` component is rendered by
+`frontend/src/pages/ComponentsTemp.tsx`. Customize the researcher guidance and
+choose a category, then select **Generate 50 Questions**. Expand rows for opposing
+positions and a balance rationale. **Regenerate** replaces results only after a
+complete valid set arrives; previous results and downloads remain available on failure.
+Leaving or refreshing this page clears the in-memory set. Nothing is saved to the database.
+
+The backend's `POST /api/components/questions/generate` accepts:
+
+```json
+{"count": 50, "category": "mixed", "prompt": "Favor everyday tradeoffs."}
+```
+
+Only count 50 is supported. Category can be `mixed` (default) or one of the eight
+category names shown in the UI; optional `prompt` is limited to 4,000 characters.
+Researcher guidance cannot replace the backend's core generation instructions.
+Mixed sets contain seven questions each for ethics/philosophy and public policy,
+and six each for the remaining six categories. A single-category set contains 50
+questions in that category.
+
+Generation uses the existing LiteLLM OpenAI integration with strict JSON-schema
+output, then validates every field independently. Blank/malformed rows, identical
+positions, normalized duplicates, and close lexical paraphrases are rejected.
+Up to three calls supplement the missing questions/category slots; incomplete sets
+return an explicit error, never mock questions or a partial success. Each call has
+a 90-second deadline and the entire request a 240-second deadline. Provider
+authentication, quota/rate-limit, timeout, and response errors are reported without
+including provider credentials. Set any reverse-proxy timeout above 250 seconds;
+the Cloud Run deployment now allows 300 seconds.
+
+**Research limitation:** these are candidate balanced questions, not empirical proof
+of equal argumentative strength. Prompt instructions and lexical deduplication do
+not establish semantic uniqueness, factual soundness, or equal quality of opposing
+arguments. Researchers must review candidates and validate balance experimentally
+before interpreting stronger-vs-weaker model comparisons.
+
+**Backend environment:**
+
+| Variable | Purpose |
+| --- | --- |
+| `OPENAI_API_KEY` | Required server-side OpenAI credential. |
+| `QUESTION_GENERATOR_MODEL` | OpenAI model supporting structured JSON output; defaults to `OPENAI_MODEL`, then `gpt-6-luna`. |
+| `SITE_PIN` | Existing shared site PIN used at login. |
+
+Restart the API after changing configuration. Configure these values in the deployed
+backend's secret/environment settings too: the deployment preserves service settings
+but does not upload local secrets.
+Never put provider keys or the site PIN in `VITE_*` variables.
+The only frontend API setting remains `VITE_API_URL`.
+
+The existing `/login` checks `SITE_PIN` and returns `{"status": "ok"}` on success.
+The frontend stores its existing `authed` flag in local storage to control access
+to pages, including Components. No signing key, session token, or authorization
+header is required. This is a browser page gate, not server-side API authorization:
+the generator endpoint is directly callable, like the existing debate endpoints.
+
+CSV and JSON downloads use the displayed set, with no further API calls. JSON
+preserves all metadata (`question_set_id`, UTC `generated_at`, configured `model`)
+and all 50 numbered questions. CSV includes that metadata on every record and uses
+UTF-8 with a BOM, quoted/escaped fields, and apostrophe prefixes for spreadsheet
+formula-like cells; JSON retains the original strings.
+
+**Run and test:** start the backend and frontend using the commands above, then
+visit `/components`. Evaluation file locking uses `fcntl.flock` on Linux (including
+Cloud Run) and a nonblocking `msvcrt` byte-range lock on Windows. Both reject
+overlapping operations with HTTP 409 and release locks when their file handles
+close. Locks coordinate processes sharing a filesystem, not separate Cloud Run
+instances. No extra locking dependency is required. Focused tests run on Windows:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s backend -p test_question_generator.py -v
+.\.venv\Scripts\python.exe -m unittest discover -s backend -p test_evaluation.py -v
+npm run build --prefix frontend
+npm test --prefix frontend -- question-generator.spec.js connection.spec.js
+```
+
+On Linux, run the full backend suite with
+`(cd backend && ../.venv/bin/python -m unittest -v)`.
+All generator tests mock provider replies; they do not consume OpenAI quota or
+claim to validate actual question balance. Browser tests cover navigation, loading,
+expansion, regeneration, PIN page gating, responsive layout, and the downloaded files.
 
 ### Debate Archive
 
