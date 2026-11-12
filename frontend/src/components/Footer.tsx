@@ -18,7 +18,7 @@ function Footer() {
               <li><Link to="/" className="text-light">{content.nav.home}</Link></li>
               <li><Link to="/debate-room" className="text-light">{content.nav.debateRoom}</Link></li>
               {/* <li><Link to="/about" className="text-light">{content.nav.about}</Link></li> */}
-              <li><Link to="/enhanced-debate/configuration" className="text-light">{content.nav.enhancedDebate}</Link></li>
+              {/* <li><Link to="/enhanced-debate/configuration" className="text-light">{content.nav.enhancedDebate}</Link></li> */}
               {/* <li><Link to="/contact" className="text-light">{content.nav.contact}</Link></li> */}
             </ul>
           </Col>

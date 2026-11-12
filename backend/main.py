@@ -291,3 +291,4 @@ async def debate(body: DebateRequest):
 from evaluation import router as evaluation_router
 
 app.include_router(evaluation_router(complete, ALLOWED_MODELS))
+app.include_router(evaluation_router(complete, ALLOWED_MODELS, unscored=True))

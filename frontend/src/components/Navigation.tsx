@@ -12,7 +12,7 @@ Last Modified On:  11/10/2026
 Last Modified By:  Thane Thompson
 AI Use:
   Assistance Tool:  Github Copilot using GPT-6 Astra
-  Scope of Help:  Add navigation link for ComponentsTemp.tsx page
+  Scope of Help:  Add navigation link for 50-50QuestionTest.tsx page
 */
 
 
@@ -29,14 +29,14 @@ function Navigation() {
         <Navbar.Toggle aria-controls="basic-navbar-nav" />
         <Navbar.Collapse id="basic-navbar-nav">
           <Nav className="ms-auto align-items-lg-center">
-            <Nav.Link as={Link} to="/">{content.nav.home}</Nav.Link>
-            <Nav.Link as={Link} to="/debate-room">{content.nav.debateRoom}</Nav.Link>
-            <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.enhancedDebate}</Nav.Link>
-            <Nav.Link as={Link} to="/mmlu-evaluation">MMLU Evaluation</Nav.Link>
+            <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.home}</Nav.Link>
+            {/* <Nav.Link as={Link} to="/debate-room">{content.nav.debateRoom}</Nav.Link> */}
+            {/* <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.enhancedDebate}</Nav.Link> */}
+            <Nav.Link as={Link} to="/mmlu-evaluation">MMLU Test</Nav.Link>
+            <Nav.Link as={Link} to="/50-50">{content.nav['50-50']}</Nav.Link>
             <Nav.Link as={Link} to="/debate-archive">{content.nav.debateArchive}</Nav.Link>
-            <Nav.Link as={Link} to="/components">{content.nav.components}</Nav.Link>
             <Nav.Link as={Link} to="/findings">{content.nav.findings}</Nav.Link>
-            <Nav.Link as={Link} to="/faq">{content.nav.faq}</Nav.Link>
+            {/* <Nav.Link as={Link} to="/faq">{content.nav.faq}</Nav.Link> */}
             {/* <Nav.Link as={Link} to="/contact">{content.nav.contact}</Nav.Link>
             <Nav.Link as={Link} to="/about">{content.nav.about}</Nav.Link> */}
           </Nav>

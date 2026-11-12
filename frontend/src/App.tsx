@@ -10,7 +10,7 @@ Scope of Help:  Convert from one page HTML to React SPA struction.
 
 Last Modified On: 11/10/2026
 Last Modified By:  Thane Thompson
-Change:  Added routing for ComponentsTemp page and legacy route redirects.
+Change:  Added routing for 50-50QuestionTest page and legacy route redirects.
 */
 
 
@@ -29,7 +29,7 @@ import FAQ from './pages/FAQ';
 import Contact from './pages/Contact';
 import DebateRoom from './pages/DebateRoom-02-Eave';
 import Login from './pages/Login';
-import ComponentsTemp from './pages/ComponentsTemp';
+import FiftyFiftyQuestionTest from './pages/50-50QuestionTest';
 import Evaluation from './Evaluation';
 import { AVAILABLE_MODELS } from './debate';
 import './mmlu.css';
@@ -39,8 +39,8 @@ function LegacyRouteRedirect() {
   const segments = pathname.split('/').filter(Boolean);
   if (segments[0] === 'en' || segments[0] === 'es') segments.shift();
   const path = `/${segments.join('/')}`;
-  const destination = path === '/testimonials' ? '/findings'
-    : path === '/services' ? '/enhanced-debate/configuration' : path;
+  const destination = path === '/' || path === '/services' ? '/enhanced-debate/configuration'
+    : path === '/testimonials' ? '/findings' : path;
   return <Navigate to={{ pathname: destination, search, hash }} replace />;
 }
 
@@ -57,11 +57,11 @@ function App() {
         <Route path="/" element={<Layout />}>
           <Route path="login" element={<Login />} />
           <Route element={<RequireAuth />}>
-          <Route index element={<Home />} />
+          <Route index element={<LegacyRouteRedirect />} />
           <Route path="mmlu-evaluation" element={<div className="app-page mmlu-page"><Evaluation models={AVAILABLE_MODELS} /></div>} />
           <Route path="debate-room" element={<DebateRoom />} />
           <Route path="about" element={<About />} />
-          <Route path="components" element={<ComponentsTemp />} />
+          <Route path="50-50" element={<FiftyFiftyQuestionTest />} />
           <Route path="services" element={<LegacyRouteRedirect />} />
           <Route path="enhanced-debate" element={<EnhancedDebateLayout />}>
             <Route index element={<Navigate to="configuration" replace />} />

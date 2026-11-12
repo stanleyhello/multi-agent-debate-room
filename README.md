@@ -55,8 +55,10 @@ browser request.
    npm run dev --prefix frontend
    ```
 
-4. Open http://127.0.0.1:5173 and choose **Debate Room Demo**, or go directly to
-   http://127.0.0.1:5173/debate-room. Restart the backend after changing its environment settings.
+4. Open http://127.0.0.1:5173. Enter the site PIN if you have not signed in;
+   otherwise your remembered login opens **Debate Configuration** directly.
+   The standalone demo remains at http://127.0.0.1:5173/debate-room.
+   Restart the backend after changing its environment settings.
 
 ### Frontend SPA
 
@@ -66,21 +68,54 @@ footer. The working debate UI lives in
 `frontend/src/pages/DebateRoom-02-Eave.tsx`, at `/debate-room`.
 The application is English-only, with static page content in
 `frontend/src/content.json` and no translation framework or language selector.
-`/` displays Home; the other pages use `/about`, `/enhanced-debate/configuration`,
+`/` redirects to `/login` without a remembered login, or to
+`/enhanced-debate/configuration` after signing in. Other pages use `/about`, `/enhanced-debate/configuration`,
 `/debate-archive`, `/components`, `/findings`, `/faq`, and `/contact`. Old `/en/...` and `/es/...` bookmarks
 redirect to the corresponding English route, preserving query strings and hashes.
 Old `/testimonials` links redirect to `/findings`.
 Old `/services` links redirect to `/enhanced-debate/configuration`.
 
-### Components: 50/50 Debate Question Generator
+### 50/50 Test: Generated Question Evaluations
 
-Open **Components** at `/components` after signing in. The reusable
+Open **50/50 Test** at `/components` after signing in. The reusable
 `frontend/src/components/50-50qs.tsx` component is rendered by
-`frontend/src/pages/ComponentsTemp.tsx`. Customize the researcher guidance and
-choose a category, then select **Generate 50 Questions**. Expand rows for opposing
-positions and a balance rationale. **Regenerate** replaces results only after a
+`frontend/src/pages/50-50QuestionTest.tsx`. Customize the researcher guidance and
+choose a category, then select **Generate 50 Questions**. An indeterminate progress
+bar indicates generation or regeneration is running; the API does not report
+percentage completion. Open the **Generated debate questions (50)** twisty to see
+the questions, then expand individual rows for opposing positions and a balance
+rationale. The question list starts closed after each successful generation.
+**Regenerate** replaces results only after a
 complete valid set arrives; previous results and downloads remain available on failure.
-Leaving or refreshing this page clears the in-memory set. Nothing is saved to the database.
+Leaving or refreshing this page clears the generated in-memory set unless you have
+prepared or started an evaluation with it.
+
+The page reuses the MMLU evaluation controls and results workflow, but replaces the
+MMLU dataset importer with the generator. Choose single-agent, debate, convergence,
+or independent voting, along with models, prompts, answer format, sample size/seed,
+temperature, output limit, and concurrency. New samples default to all 50 generated
+questions; a subject filter or smaller sample can select fewer. **Prepare sample
+without running** freezes questions and settings without evaluation-model calls.
+Question generation itself uses provider credits. **Start** and **Resume** use
+evaluation-model credits.
+
+Positions A/B become the two answer options. There is **no answer key or accuracy
+score**: results report A/B selection counts and rates, invalid responses, valid
+selection rates, convergence agreement, voting ties, tokens, and request time.
+Selection percentages exclude invalid/error/pending answers; valid-selection rates
+use the entire sample. Reuse a completed single-agent sample for multi-agent
+comparisons of unchanged/changed selections. Agreement uses only pairs with valid
+answers in both runs; changes do not mean improvements or regressions.
+
+The `/question-evaluations` API provides prepare/start, saved runs, pause/resume,
+comparison, and JSON/sample downloads. New requests include the generator's full
+`question_set` response; reuse requests instead include `source_run_id` and optionally
+`source_limit`. Validated snapshots, generator metadata, settings, attempts, and
+results are saved in the existing `EVALUATION_DATA_DIR` run/sample storage, not the
+database. The generator's balance rationale is preserved for research but excluded
+from model prompts. Saved 50/50 runs remain available after reload or regeneration
+and are isolated from MMLU's `/evaluations` listings and operations. MMLU's answer
+keys, scoring, defaults, and evaluation protocols are unchanged.
 
 The backend's `POST /api/components/questions/generate` accepts:
 
@@ -127,7 +162,8 @@ The only frontend API setting remains `VITE_API_URL`.
 
 The existing `/login` checks `SITE_PIN` and returns `{"status": "ok"}` on success.
 The frontend stores its existing `authed` flag in local storage to control access
-to pages, including Components. No signing key, session token, or authorization
+to pages, including 50/50 Test. This remembered login survives refreshes and server
+restarts; successful PIN entry opens Debate Configuration. No signing key, session token, or authorization
 header is required. This is a browser page gate, not server-side API authorization:
 the generator endpoint is directly callable, like the existing debate endpoints.
 
@@ -147,8 +183,9 @@ instances. No extra locking dependency is required. Focused tests run on Windows
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s backend -p test_question_generator.py -v
 .\.venv\Scripts\python.exe -m unittest discover -s backend -p test_evaluation.py -v
+.\.venv\Scripts\python.exe -m unittest discover -s backend -p test_balanced_evaluation.py -v
 npm run build --prefix frontend
-npm test --prefix frontend -- question-generator.spec.js connection.spec.js
+npm test --prefix frontend -- question-generator.spec.js balanced-evaluation.spec.js evaluation.spec.js connection.spec.js
 ```
 
 On Linux, run the full backend suite with

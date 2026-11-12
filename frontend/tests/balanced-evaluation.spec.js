@@ -1,0 +1,173 @@
+import { test, expect } from '@playwright/test';
+
+const generated = {
+  question_set_id: '66f2414b-4fdd-426b-8c6e-4039e5485e91',
+  generated_at: '2026-11-10T12:34:56Z',
+  model: 'test-generator',
+  questions: Array.from({ length: 50 }, (_, i) => ({
+    id: i + 1, category: 'Education', question: `Tradeoff number ${i + 1}?`,
+    position_a: `Autonomy ${i + 1}`, position_b: `Consistency ${i + 1}`,
+    balance_rationale: `Research rationale ${i + 1}`,
+  })),
+};
+
+const debate = {
+  rounds: 1, argument_word_limit: null, first_speaker: 'Agent A',
+  agent_a_model: 'gpt-6-luna', agent_b_model: 'gpt-6-luna', judge_model: 'gpt-6-luna',
+  custom_agent_a_prompt: 'Choose a position.', custom_agent_b_prompt: 'Choose an alternative.',
+  custom_judge_prompt: 'Assess the positions without an answer key.',
+};
+
+function savedRun(config, id = 'a'.repeat(32), status = 'completed') {
+  const answered = status === 'completed' ? config.count : 0;
+  return {
+    id, mode: config.mode || 'single', status, scoring: 'unscored', dataset: 'generated-50-50',
+    created_at: '2026-11-11T12:00:00Z', configuration: config, prompt_version: 'balanced-single-v1-text',
+    summary: {
+      total: config.count, answered, invalid: 0, errors: 0, total_tokens: answered * 7,
+      latency_ms: answered * 100, selection_counts: { A: answered, B: 0 },
+      selection_rates: { A: answered ? 1 : null, B: answered ? 0 : null },
+      valid_rate: answered / config.count, subjects: {},
+    },
+    results: answered ? [{
+      question_id: 1, question: generated.questions[0].question, category: 'Education',
+      options: [generated.questions[0].position_a, generated.questions[0].position_b],
+      status: 'answered', selected_option: 'A', correct: null, response: 'Reasoning. Final answer: A',
+    }] : [],
+  };
+}
+
+test.beforeEach(async ({ page }) => {
+  test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked evaluations only.');
+  await page.route('**/api/components/questions/generate', route => route.fulfill({ json: generated }));
+});
+
+for (const mode of ['single', 'debate', 'convergence', 'voting']) {
+  test(`generated positions support ${mode} evaluation without MMLU requests or accuracy`, async ({ page }) => {
+    const mmluRequests = [];
+    page.on('request', request => {
+      if (new URL(request.url()).pathname.startsWith('/evaluations')) mmluRequests.push(request.url());
+    });
+    let saved;
+    await page.route('**/question-evaluations**', async route => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/debate-config')) return route.fulfill({ json: debate });
+      if (path === '/question-evaluations' && route.request().method() === 'POST') {
+        const config = route.request().postDataJSON();
+        expect(config.question_set).toEqual(generated);
+        expect(config.count).toBe(1);
+        expect(config.mode || 'single').toBe(mode);
+        expect(config.output_format).toBe('structured');
+        if (mode === 'voting') expect(config.agent_count).toBe(3);
+        if (mode === 'debate' || mode === 'convergence') expect(config.debate).toEqual(debate);
+        saved = savedRun(config, 'a'.repeat(32), 'running');
+        return route.fulfill({ status: 201, json: saved });
+      }
+      if (path === '/question-evaluations') return route.fulfill({ json: saved ? [saved] : [] });
+      saved = savedRun(saved.configuration);
+      return route.fulfill({ json: saved });
+    });
+    await page.goto('/components');
+    await expect(page.getByRole('heading', { name: '50/50 Evaluation', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Start single-agent test' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Import MMLU-Pro' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Generate 50 Questions' }).click();
+    await expect(page.getByRole('button', { name: 'Start single-agent test' })).toBeEnabled();
+    await expect(page.getByLabel('Questions', { exact: true })).toHaveValue('50');
+    await page.getByLabel('Questions', { exact: true }).fill('1');
+    await page.getByLabel('Answer format').selectOption('structured');
+    await page.getByLabel('Evaluation format').selectOption(mode);
+    const start = mode === 'single' ? 'Start single-agent test' : `Start ${mode} evaluation`;
+    await page.getByRole('button', { name: start }).click();
+    await expect(page.getByText('Position A: 1 (100.0%)', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Accuracy:/)).toHaveCount(0);
+    await page.getByText('Question 1 · Education · Selected A', { exact: true }).click();
+    await expect(page.getByText('Selected: A', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Correct answer:/)).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Download results JSON' }))
+      .toHaveAttribute('href', /\/question-evaluations\/a+\/export$/);
+    await expect(page.getByRole('link', { name: 'Download question sample' }))
+      .toHaveAttribute('href', /\/question-evaluations\/a+\/sample$/);
+    await page.reload();
+    await page.getByLabel('Saved evaluations').selectOption('a'.repeat(32));
+    await expect(page.getByText('Position A: 1 (100.0%)', { exact: true })).toBeVisible();
+    expect(mmluRequests).toEqual([]);
+  });
+}
+
+test('prepare, resume and reuse a saved sample for unscored comparison after reload', async ({ page }) => {
+  const runs = [];
+  let active;
+  let prepareCount = 0;
+  await page.route('**/question-evaluations**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/prepare')) {
+      const config = route.request().postDataJSON();
+      prepareCount++;
+      if (prepareCount === 1) {
+        expect(config.question_set).toEqual(generated);
+        expect(config.count).toBe(50);
+      } else {
+        expect(config.question_set).toBeUndefined();
+        expect(config.source_run_id).toBe('a'.repeat(32));
+        expect(config.source_limit).toBe(10);
+        expect(config.count).toBe(10);
+      }
+      active = savedRun(config, (prepareCount === 1 ? 'a' : 'b').repeat(32), 'pending');
+      if (prepareCount > 1) active.baseline_run_id = 'a'.repeat(32);
+      runs.push(active);
+      return route.fulfill({ status: 201, json: active });
+    }
+    if (path.endsWith('/resume')) {
+      active.status = 'completed';
+      Object.assign(active, savedRun(active.configuration, active.id));
+      return route.fulfill({ json: active });
+    }
+    if (path.endsWith('/comparison')) return route.fulfill({ json: {
+      baseline_run_id: 'a'.repeat(32), total: 10, provisional: true, unchanged: 6, changed: 2,
+      invalid: 1, pending: 1, paired_valid: 8, agreement_rate: 0.75,
+      baseline_valid_rate: 1, debate_valid_rate: 0.8, baseline_tokens: 70, debate_tokens: 140,
+      baseline_latency_ms: 1000, debate_latency_ms: 2000,
+      rows: [{ question_id: 1, baseline_answer: 'A', debate_answer: 'B', outcome: 'changed' }],
+    } });
+    if (path === '/question-evaluations') return route.fulfill({ json: runs });
+    const id = path.split('/')[2];
+    return route.fulfill({ json: runs.find(run => run.id === id) });
+  });
+  await page.goto('/components');
+  await page.getByRole('button', { name: 'Generate 50 Questions' }).click();
+  await page.getByRole('button', { name: 'Prepare sample without running' }).click();
+  await expect(page.getByText('Prepared 50 unique questions. No model requests have started.')).toBeVisible();
+  await page.getByRole('button', { name: 'Start prepared evaluation' }).click();
+  await page.reload();
+  await page.getByLabel('Question sample').selectOption('a'.repeat(32));
+  await page.getByLabel('Sample scope').selectOption('10');
+  await page.getByLabel('Evaluation format').selectOption('voting');
+  await page.getByRole('button', { name: 'Prepare sample without running' }).click();
+  await expect(page.getByText('Selection agreement: 75.0%', { exact: true })).toBeVisible();
+  await expect(page.getByText(/6 unchanged · 2 changed/)).toBeVisible();
+  await expect(page.getByText(/8 valid pairs · 1 invalid pairs/)).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Results on the same questions' })).not.toContainText('✓');
+  await expect(page.getByRole('table', { name: 'Results on the same questions' })).not.toContainText('✗');
+  await expect(page.getByText(/^Accuracy:/)).toHaveCount(0);
+  expect(prepareCount).toBe(2);
+});
+
+test('failed regeneration preserves the selected set and evaluation API errors are visible', async ({ page }) => {
+  let attempts = 0;
+  await page.route('**/question-evaluations', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: [] });
+    expect(route.request().postDataJSON().question_set).toEqual(generated);
+    attempts++;
+    return route.fulfill({ status: 503, json: { detail: 'Provider configuration required.' } });
+  });
+  await page.goto('/components');
+  await page.getByRole('button', { name: 'Generate 50 Questions' }).click();
+  await page.route('**/api/components/questions/generate', route =>
+    route.fulfill({ status: 502, json: { detail: 'Generation failed.' } }));
+  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await expect(page.getByRole('alert')).toHaveText('Generation failed.');
+  await page.getByRole('button', { name: 'Start single-agent test' }).click();
+  await expect(page.getByText('Provider configuration required.', { exact: true })).toBeVisible();
+  expect(attempts).toBe(1);
+});
