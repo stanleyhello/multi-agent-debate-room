@@ -25,7 +25,7 @@ test('archive loads real rows through navigation, refresh and legacy direct link
   await expect(page.locator('.archive-row')).toHaveCount(1);
   await page.locator('.archive-row').click();
   await expect(page).toHaveURL(/\/debate-archive\/7$/);
-  await expect(page.getByText('Debate details are coming soon.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Back to archive/ })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Back to archive' }).click();
   await expect(page.locator('.archive-row')).toHaveCount(1);
