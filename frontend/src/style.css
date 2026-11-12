@@ -1,3 +1,9 @@
+/* 
+Generative AI Code Citation
+This code was generated with the help of Claude Code.  
+The transcript (availabile in ddocs/genai_prompts/task_109_claude_prompts.md, 
+documents the GenAI interaction that led to my code.
+*/
 :root, [data-bs-theme="light"] {
   --bs-primary: #007bff;
   --bs-primary-rgb: 0, 123, 255;
@@ -106,6 +112,34 @@ body { font-family: sans-serif; }
 .debate-archive .archive-meta > * + *::before { content: '·'; margin-right: 8px; }
 @media (max-width: 480px) { .debate-archive .archive-participants { grid-template-columns: 1fr; } }
 .debate-archive time { white-space: nowrap; }
+.debate-archive .archive-detail-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.debate-archive .archive-detail-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.debate-archive.archive-detail header { margin: 12px 0 16px; text-align: left; }
+.debate-archive.archive-detail h1 { font-size: 1.6rem; overflow-wrap: anywhere; }
+.debate-archive .archive-status { text-transform: capitalize; }
+.debate-archive .archive-judge { grid-column: 1 / -1; min-width: 0; padding: 8px 10px; border: 1px solid #bfc6cd; border-radius: 6px; background: #eceef0; font-size: .9rem; }
+.debate-archive .archive-judge .archive-label { color: #4a525a; }
+.debate-archive .archive-prompt { margin-top: 6px; }
+.debate-archive .archive-prompt-toggle { padding: 0; border: 0; background: none; color: #263e64; font-size: .8rem; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.debate-archive .archive-prompt-text { margin-top: 6px; padding: 8px 10px; border-radius: 6px; background: #f1f3f4; font-size: .8rem; color: #444; }
+.debate-archive .archive-stats { margin-top: 16px; gap: 10px; }
+.debate-archive .archive-stats article { flex: 1 1 100px; min-width: 0; padding: 10px 12px; }
+.debate-archive .archive-stats .page-metric-value { font-size: 1.1rem; }
+.debate-archive .archive-transcript-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.debate-archive .archive-transcript-head h2 { text-align: left; margin: 0; }
+.debate-archive .archive-round { margin-top: 16px; }
+.debate-archive .archive-round-title { margin: 0 0 8px; padding-bottom: 4px; border-bottom: 1px solid #dce0e4; font-size: .85rem; color: #616973; text-transform: capitalize; }
+.debate-archive .archive-message { margin: 0 0 10px; background: white; }
+.debate-archive .archive-message-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-bottom: 6px; }
+.debate-archive .archive-verdict { margin-top: 24px; padding: 0; overflow: hidden; }
+.debate-archive .archive-verdict-judge { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; padding: 8px 16px; background: #eceef0; border-bottom: 1px solid #bfc6cd; color: #4a525a; font-size: .9rem; }
+.debate-archive .archive-verdict-judge .page-badge { background: white; }
+.debate-archive .archive-verdict-head { padding: 10px 16px; background: #4a525a; color: #fff; }
+.debate-archive .archive-verdict-a .archive-verdict-head { background: #263e64; }
+.debate-archive .archive-verdict-b .archive-verdict-head { background: #7e3a8a; }
+.debate-archive .archive-verdict-head h2 { margin: 0; color: inherit; text-align: left; }
+.debate-archive .archive-verdict-body { padding: 14px 16px; }
+.debate-archive .archive-verdict-body .page-muted { margin: 0 0 6px; }
 .debate-archive .archive-more { display: block; margin: 16px auto 0; }
 .findings-manuscript { max-width: 880px; }
 .findings-manuscript .manuscript-header { text-align: center; padding-bottom: 24px; border-bottom: 1px solid #dce0e4; margin-bottom: 24px; }
