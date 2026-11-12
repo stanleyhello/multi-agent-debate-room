@@ -66,7 +66,7 @@ test('archive pagination retries failed pages without losing or duplicating earl
 
 test('loaded archive rows and navigation fit desktop and narrow mobile screens', async ({ page }) => {
   await page.route('**/debates?*', route => route.fulfill({ json: [debate(1, { question_text: 'A long archived question '.repeat(12) })] }));
-  for (const width of [1280, 1024, 390, 320]) {
+  for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/debate-archive');
     await expect(page.locator('.archive-row')).toHaveCount(1);

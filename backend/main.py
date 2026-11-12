@@ -390,3 +390,6 @@ async def debate(body: DebateRequest):
 from evaluation import router as evaluation_router
 
 app.include_router(evaluation_router(complete, ALLOWED_MODELS))
+
+from forecasting_api import router as forecasting_router
+app.include_router(forecasting_router(complete))
