@@ -1,3 +1,10 @@
+/**
+ * Generative AI Code Citation
+ * This code was generated with the help of Claude Code.  
+ * This transcript (availabile in docs/genai_prompts/task_101_claude_prompts.md) 
+ * documents the GenAI interaction that led to my code. * 
+ */
+
 import { useEffect, useRef, useState } from 'react';
 import { DebateConfiguration, DebateMessage, isRecord, parseUsage } from './debate';
 

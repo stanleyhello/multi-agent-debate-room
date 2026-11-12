@@ -31,6 +31,7 @@ import DebateRoom from './pages/DebateRoom-02-Eave';
 import Login from './pages/Login';
 import ComponentsTemp from './pages/ComponentsTemp';
 import Evaluation from './Evaluation';
+import Forecasting from './Forecasting';
 import { AVAILABLE_MODELS } from './debate';
 import './mmlu.css';
 import CollaborationRoom from './pages/CollaborationRoom';
@@ -58,26 +59,28 @@ function App() {
         <Route path="/" element={<Layout />}>
           <Route path="login" element={<Login />} />
           <Route element={<RequireAuth />}>
-            <Route index element={<Home />} />
-            <Route path="mmlu-evaluation" element={<div className="app-page mmlu-page"><Evaluation models={AVAILABLE_MODELS} /></div>} />
-            <Route path="debate-room" element={<DebateRoom />} />
-            <Route path="about" element={<About />} />
-            <Route path="services" element={<LegacyRouteRedirect />} />
-            <Route path="enhanced-debate" element={<EnhancedDebateLayout />}>
-              <Route index element={<Navigate to="configuration" replace />} />
-              <Route path="configuration" element={<DebateConfiguration />} />
-              <Route path="room" element={<DebateRoomEnhanced />} />
-              <Route path="analysis" element={<DebateAnalysis />} />
-              <Route path="*" element={<Navigate to="/enhanced-debate/configuration" replace />} />
-            </Route>
-            <Route path="collaboration-room" element={<CollaborationRoom />} />
-            <Route path="findings" element={<Findings />} />
-            <Route path="debate-archive" element={<DebateArchive />} />
-            <Route path="debate-archive/:runId" element={<DebateArchiveDetail />} />
-            <Route path="testimonials" element={<LegacyRouteRedirect />} />
-            <Route path="faq" element={<FAQ />} />
-            <Route path="contact" element={<Contact />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+          <Route index element={<Home />} />
+          <Route path="mmlu-evaluation" element={<div className="app-page mmlu-page"><Evaluation models={AVAILABLE_MODELS} /></div>} />
+          <Route path="forecasting-evaluation" element={<div className="app-page mmlu-page forecasting-page"><Forecasting /></div>} />
+          <Route path="debate-room" element={<DebateRoom />} />
+          <Route path="about" element={<About />} />
+          <Route path="components" element={<ComponentsTemp />} />
+          <Route path="services" element={<LegacyRouteRedirect />} />
+          <Route path="enhanced-debate" element={<EnhancedDebateLayout />}>
+            <Route index element={<Navigate to="configuration" replace />} />
+            <Route path="configuration" element={<DebateConfiguration />} />
+            <Route path="room" element={<DebateRoomEnhanced />} />
+            <Route path="analysis" element={<DebateAnalysis />} />
+            <Route path="*" element={<Navigate to="/enhanced-debate/configuration" replace />} />
+          </Route>
+          <Route path="collaboration-room" element={<CollaborationRoom />} />
+          <Route path="findings" element={<Findings />} />
+          <Route path="debate-archive" element={<DebateArchive />} />
+          <Route path="debate-archive/:runId" element={<DebateArchiveDetail />} />
+          <Route path="testimonials" element={<LegacyRouteRedirect />} />
+          <Route path="faq" element={<FAQ />} />
+          <Route path="contact" element={<Contact />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Route>
       </Routes>

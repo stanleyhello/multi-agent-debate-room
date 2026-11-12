@@ -1,3 +1,10 @@
+#
+# Generative AI Code Citation
+# This code was generated with the help of Claude Code.  
+# These transcripts (availabile in ddocs/genai_prompts/task_83_claude_prompts.md, 
+# docs/genai_prompts/task_101_claude_prompts.md, docs/genai_prompts/task_102_103_claude_prompts.md,
+# and docs/genai_prompts/task_86_claude_prompts.md) documents the GenAI interaction that led to my code.
+# 
 import asyncio
 import json
 import logging
@@ -50,11 +57,10 @@ async def lifespan(app: FastAPI):
         logger.warning("DATABASE_URL is not set; database endpoints will return 503.")
     else:
         try:
-            # create a pool of DB connections when the app starts up. this makes it so we won't have to wait for connections
-            # to spin up individually later on
-            app.state.pool = await asyncpg.create_pool(
-                url, min_size=1, max_size=5, init=init_conn
-            )
+            #create a pool of DB connections when the app starts up. this makes it so we won't have to wait for connections
+            #to spin up individually later on
+            app.state.pool = await asyncpg.create_pool(url, min_size=1, max_size=5, init=init_conn,
+                                                        max_inactive_connection_lifetime=60, command_timeout=10)
         except Exception as error:
             logger.warning(
                 "Could not create database pool (%s); database endpoints will return 503.",
@@ -384,3 +390,6 @@ async def debate(body: DebateRequest):
 from evaluation import router as evaluation_router
 
 app.include_router(evaluation_router(complete, ALLOWED_MODELS))
+
+from forecasting_api import router as forecasting_router
+app.include_router(forecasting_router(complete))

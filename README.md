@@ -716,3 +716,9 @@ These are planning choices, not an implemented application.
 ## Security and setup
 
 Never commit API keys or credentials. Use local environment files and managed deployment secrets. Local setup, deployment instructions, automated tests, and branch protection are tracked in Week 2.
+
+### Historical forecasting experiments
+
+The dedicated `/forecasting-evaluation` page is a minimal BTF-3 single-agent pilot.
+It reuses MMLU styles and supports seeded question sampling, preview, explicit
+start, saved results and Brier scores. See [local setup and protocol](docs/forecasting-experiments.md).
