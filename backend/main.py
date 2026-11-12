@@ -207,6 +207,13 @@ class DebateRequest(DebateSettings):
     ] = "debate"
     agent_models: Optional[list[str]] = None
 
+    @field_validator("question")
+    @classmethod
+    def validate_question(cls, v: str) -> str:
+        if not v or not v.strip():
+            raise ValueError("Question cannot be empty or whitespace only.")
+        return v
+
     @field_validator("agent_models")
     @classmethod
     def validate_agent_models(cls, v):
