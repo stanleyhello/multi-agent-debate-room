@@ -34,6 +34,7 @@ import Evaluation from './Evaluation';
 import Forecasting from './Forecasting';
 import { AVAILABLE_MODELS } from './debate';
 import './mmlu.css';
+import CollaborationRoom from './pages/CollaborationRoom';
 
 function LegacyRouteRedirect() {
   const { pathname, search, hash } = useLocation();
@@ -72,6 +73,7 @@ function App() {
             <Route path="analysis" element={<DebateAnalysis />} />
             <Route path="*" element={<Navigate to="/enhanced-debate/configuration" replace />} />
           </Route>
+          <Route path="collaboration-room" element={<CollaborationRoom />} />
           <Route path="findings" element={<Findings />} />
           <Route path="debate-archive" element={<DebateArchive />} />
           <Route path="debate-archive/:runId" element={<DebateArchiveDetail />} />
