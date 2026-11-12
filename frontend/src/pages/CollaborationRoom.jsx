@@ -1,8 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import DebateControls from '../DebateControls';
 import { AVAILABLE_MODELS } from '../debate';
-import content from '../content.json';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 
@@ -10,25 +9,36 @@ export default function CollaborativeRoom() {
     const [question, setQuestion] = useState('');
     const [messages, setMessages] = useState([]);
     const [status, setStatus] = useState('idle'); // idle, running, completed, error
+    const [resolution, setResolution] = useState(null);
     const [error, setError] = useState('');
 
-    // Default debate configuration options matching enhanced debate rooms
     const [debateConfig, setDebateConfig] = useState({
         rounds: 3,
-        firstSpeaker: 'Agent A',
-        agentAModel: AVAILABLE_MODELS[0].id,
-        agentBModel: AVAILABLE_MODELS[0].id,
-        judgeModel: AVAILABLE_MODELS[0].id,
-        customAgentAPrompt: '',
-        customAgentBPrompt: '',
-        customJudgePrompt: ''
+        first_speaker: 'Agent A',
+        agent_a_model: AVAILABLE_MODELS[0].id,
+        agent_b_model: AVAILABLE_MODELS[0].id,
+        custom_agent_a_prompt: '',
+        custom_agent_b_prompt: ''
     });
 
     async function startCollaboration(e) {
         e.preventDefault();
         if (!question.trim()) return;
 
+        const defaultAgentAPrompt =
+            "You are Agent A in a collaborative convergence session. " +
+            "Your task is to reach a unified, shared prose conclusion with Agent B. " +
+            "In each round, review Agent B's reasoning, explicitly state whether you agree or disagree with their points, " +
+            "and synthesize a shared solution.";
+
+        const defaultAgentBPrompt =
+            "You are Agent B in a collaborative convergence session. " +
+            "Your task is to reach a unified, shared prose conclusion with Agent A. " +
+            "In each round, review Agent A's reasoning, explicitly state whether you agree or disagree with their points, " +
+            "and synthesize a shared solution.";
+
         setMessages([]);
+        setResolution(null);
         setStatus('running');
         setError('');
 
@@ -38,18 +48,14 @@ export default function CollaborativeRoom() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     question: question.trim(),
-                    mode: 'collaborative_convergence',
-                    debate: {
-                        rounds: Number(debateConfig.rounds),
-                        first_speaker: debateConfig.firstSpeaker,
-                        agent_a_model: debateConfig.agentAModel,
-                        agent_b_model: debateConfig.agentBModel,
-                        judge_model: debateConfig.judgeModel,
-                        custom_agent_a_prompt: debateConfig.customAgentAPrompt || null,
-                        custom_agent_b_prompt: debateConfig.customAgentBPrompt || null,
-                        custom_judge_prompt: debateConfig.customJudgePrompt || null,
-                        argument_word_limit: null
-                    }
+                    mode: 'collaborative_open',
+                    rounds: Number(debateConfig.rounds),
+                    first_speaker: debateConfig.first_speaker,
+                    agent_a_model: debateConfig.agent_a_model,
+                    agent_b_model: debateConfig.agent_b_model,
+                    custom_agent_a_prompt: debateConfig.custom_agent_a_prompt || defaultAgentAPrompt,
+                    custom_agent_b_prompt: debateConfig.custom_agent_b_prompt || defaultAgentBPrompt,
+                    argument_word_limit: 300
                 })
             });
 
@@ -67,7 +73,7 @@ export default function CollaborativeRoom() {
 
                 buffer += decoder.decode(value, { stream: true });
                 const lines = buffer.split('\n');
-                buffer = lines.pop(); // Retain incomplete chunks in the buffer
+                buffer = lines.pop();
 
                 for (const line of lines) {
                     if (!line.trim()) continue;
@@ -76,8 +82,9 @@ export default function CollaborativeRoom() {
                     if (event.type === 'message') {
                         setMessages(prev => [...prev, event]);
                     } else if (event.type === 'done') {
+                        setResolution(event.resolution || 'completed');
                         setStatus('completed');
-                    } else if (event.type === 'error') {
+                    } else if (event.type === 'error' || event.type === 'invalid') {
                         setError(event.message);
                         setStatus('error');
                     }
@@ -112,7 +119,7 @@ export default function CollaborativeRoom() {
                     </label>
                 </div>
 
-                {/* Model and Round Selection Controls */}
+                {/* Model and Round Selection Controls (Using DebateControls with showJudge={false}) */}
                 <DebateControls
                     value={debateConfig}
                     onChange={patch => setDebateConfig(val => ({ ...val, ...patch }))}
@@ -120,6 +127,7 @@ export default function CollaborativeRoom() {
                     disabled={status === 'running'}
                     idPrefix="collaborative"
                     showWordLimit={false}
+                    showJudge={false}
                 />
 
                 <div className="page-actions" style={{ marginTop: '1.5rem' }}>
@@ -131,7 +139,13 @@ export default function CollaborativeRoom() {
 
             {error && <p role="alert" className="error" style={{ marginTop: '1rem' }}>{error}</p>}
             <p role="status" aria-live="polite" className="status">
-                {status === 'running' ? 'Session in progress…' : status === 'completed' ? 'Consensus reached / Session completed.' : 'Ready to start.'}
+                {status === 'running'
+                    ? 'Session in progress…'
+                    : status === 'completed'
+                        ? resolution === 'collaborative_consensus'
+                            ? 'Consensus reached!'
+                            : 'Max rounds completed without full consensus.'
+                        : 'Ready to start.'}
             </p>
 
             {/* Live Transcript Output */}

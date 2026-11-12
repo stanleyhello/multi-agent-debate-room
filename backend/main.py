@@ -1,10 +1,10 @@
 #
 # Generative AI Code Citation
-# This code was generated with the help of Claude Code.  
-# These transcripts (availabile in ddocs/genai_prompts/task_83_claude_prompts.md, 
+# This code was generated with the help of Claude Code.
+# These transcripts (availabile in ddocs/genai_prompts/task_83_claude_prompts.md,
 # docs/genai_prompts/task_101_claude_prompts.md, docs/genai_prompts/task_102_103_claude_prompts.md,
 # and docs/genai_prompts/task_86_claude_prompts.md) documents the GenAI interaction that led to my code.
-# 
+#
 import asyncio
 import json
 import logging
@@ -33,6 +33,7 @@ from debate_engine import (
     AGENT_B_PROMPT,
     JUDGE_PROMPT,
     CollaborativeConvergenceProtocol,
+    CollaborativeFreeFormProtocol,
     DebateSettings,
     FreeFormProtocol,
     debate_events,
@@ -57,10 +58,16 @@ async def lifespan(app: FastAPI):
         logger.warning("DATABASE_URL is not set; database endpoints will return 503.")
     else:
         try:
-            #create a pool of DB connections when the app starts up. this makes it so we won't have to wait for connections
-            #to spin up individually later on
-            app.state.pool = await asyncpg.create_pool(url, min_size=1, max_size=5, init=init_conn,
-                                                        max_inactive_connection_lifetime=60, command_timeout=10)
+            # create a pool of DB connections when the app starts up. this makes it so we won't have to wait for connections
+            # to spin up individually later on
+            app.state.pool = await asyncpg.create_pool(
+                url,
+                min_size=1,
+                max_size=5,
+                init=init_conn,
+                max_inactive_connection_lifetime=60,
+                command_timeout=10,
+            )
         except Exception as error:
             logger.warning(
                 "Could not create database pool (%s); database endpoints will return 503.",
@@ -194,14 +201,19 @@ def login(request: LoginRequest):
 
 class DebateRequest(DebateSettings):
     question: str = Field(min_length=1, max_length=10000)
-    mode: Literal["debate", "convergence", "collaborative_convergence"] = "debate"
+    mode: Literal[
+        "debate", "convergence", "collaborative_convergence", "collaborative_open"
+    ] = "debate"
+    agent_models: Optional[list[str]] = None
 
-    @field_validator("question")
+    @field_validator("agent_models")
     @classmethod
-    def strip_question(cls, question):
-        if not question.strip():
-            raise ValueError("Question cannot be empty or only whitespace.")
-        return question.strip()
+    def validate_agent_models(cls, v):
+        if not v:
+            return None
+        if len(v) < 1:
+            raise ValueError("At least one agent model must be specified.")
+        return v
 
 
 def event(kind, **values):
@@ -259,14 +271,27 @@ async def complete(model, instructions, transcript, include_metadata=False, **se
 
 
 async def stream_debate(request: DebateRequest):
-    # Dynamically route to CollaborativeConvergenceProtocol if convergence mode is selected
-    if request.mode == "collaborative_convergence":
-        protocol = CollaborativeConvergenceProtocol()
+    if request.mode == "collaborative_open":
+        models = (
+            request.agent_models
+            if request.agent_models
+            else [request.agent_a_model, request.agent_b_model]
+        )
+        protocol = CollaborativeFreeFormProtocol(agent_models=models)
+    elif request.mode == "collaborative_convergence":
+        models = (
+            request.agent_models
+            if request.agent_models
+            else [request.agent_a_model, request.agent_b_model]
+        )
+        protocol = CollaborativeConvergenceProtocol(
+            prompt=request.question, option_count=10, agent_models=models
+        )
     elif request.mode == "convergence":
         protocol = None
     else:
         protocol = FreeFormProtocol()
-    # Persistence wraps the same engine used by MMLU; private prompts never reach clients.
+
     async for item in debate_events(
         request, complete, protocol=protocol, capture_request=True
     ):
@@ -392,4 +417,5 @@ from evaluation import router as evaluation_router
 app.include_router(evaluation_router(complete, ALLOWED_MODELS))
 
 from forecasting_api import router as forecasting_router
+
 app.include_router(forecasting_router(complete))
