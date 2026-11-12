@@ -227,8 +227,19 @@ export default function Evaluation({ models }) {
           If they disagree, their openings become round 1 of the debate; the remaining rounds and judge work as usual.</p>
           : <p>A selects first. B sees only A’s letter and must select a different answer. Both defend their
             selections; the judge can choose any original option. Round 1 contains the opening selections.</p>}
-        {settingsReady ? <DebateControls value={debate} onChange={patch => setDebate(value => ({ ...value, ...patch }))}
-          models={models} disabled={busy} idPrefix="mmlu" showWordLimit={false} /> : <p>Loading debate settings…</p>}
+        {settingsReady ? (
+          <DebateControls
+            value={debate}
+            onChange={patch => setDebate(value => ({ ...value, ...patch }))}
+            models={models}
+            disabled={busy}
+            idPrefix="mmlu"
+            showWordLimit={false}
+            showJudge={evaluationMode !== 'collaborative_convergence'}
+          />
+        ) : (
+          <p>Loading debate settings…</p>
+        )}
         {settingsReady && <p className="hint">{evaluationMode === 'convergence'
           ? `2 model calls when agents agree; ${2 * Number(debate.rounds) + 1} when they disagree, before retries. Up to ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`
           : `${2 * Number(debate.rounds) + 1} model calls per question before retries; ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`} Output limit includes reasoning and
