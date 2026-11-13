@@ -65,6 +65,7 @@ function App() {
           <Route path="debate-room" element={<DebateRoom />} />
           <Route path="about" element={<About />} />
           <Route path="50-50" element={<FiftyFiftyQuestionTest />} />
+          <Route path="components" element={<FiftyFiftyQuestionTest />} />
           <Route path="services" element={<LegacyRouteRedirect />} />
           <Route path="enhanced-debate" element={<EnhancedDebateLayout />}>
             <Route index element={<Navigate to="configuration" replace />} />
