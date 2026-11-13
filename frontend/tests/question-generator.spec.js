@@ -66,7 +66,7 @@ test('Components navigation, request, loading, 50 rows, expansion and regenerati
   release();
   const questionList = page.locator('.question-list');
   const toggle = questionList.locator('summary');
-  await expect(toggle).toHaveText('View Generated debate questions (50)');
+  await expect(toggle).toHaveText('Generated debate questions (50)');
   await expect(questionList).toHaveJSProperty('open', false);
   await expect(page.getByRole('table', { name: 'Generated debate questions' })).toHaveCount(0);
   await expect(generating).toHaveCount(0);
