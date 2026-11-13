@@ -139,7 +139,7 @@ test('English SPA navigation, direct links and refreshes work', async ({ page })
   await expect(page).toHaveURL(/\/debate-room$/);
   await expect(page.getByLabel('Question or proposition')).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Debate Configuration', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Debate Room', exact: true })).toBeVisible();
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('#language-switcher')).toHaveCount(0);
