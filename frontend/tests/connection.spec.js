@@ -264,14 +264,14 @@ test('debate links stay unprefixed and unknown routes redirect to Debate Configu
   await expect(page.getByRole('heading', { name: 'Debate Room', exact: true })).toBeVisible();
   await page.goto('/nonexistent');
   await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Debate Configuration', exact: true })).toBeVisible();
 });
 
 test('Portfolio is removed from navigation and old URLs fall back to Debate Configuration', async ({ page }) => {
   for (const path of ['/', '/portfolio', '/en/portfolio', '/es/portfolio']) {
     await page.goto(path);
     await expect(page).toHaveURL(url => url.pathname === '/enhanced-debate/configuration');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Debate Configuration');
+    await expect(page.getByRole('heading', { name: 'Debate Configuration', exact: true })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Portfolio', exact: true })).toHaveCount(0);
     await expect(page.locator('a[href="/portfolio"]')).toHaveCount(0);
   }
@@ -408,7 +408,8 @@ test('legacy language bookmarks redirect to English and preserve query strings a
     for (const path of paths) {
       await page.goto(`/${prefix}${path}?source=bookmark#content`);
       await expect(page).toHaveURL(url =>
-        url.pathname === (path || '/enhanced-debate/configuration') && url.search === '?source=bookmark' && url.hash === '#content');
+        url.pathname === (path || '/enhanced-debate/configuration') &&
+        url.search === '?source=bookmark' && url.hash === '#content');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     }
