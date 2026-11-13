@@ -58,7 +58,7 @@ test('prepare MMLU debate from saved baseline, shared controls and comparison tr
     throw new Error(`Unexpected request ${path}`);
   });
   await page.goto('/');
-  await page.getByRole('link', { name: 'MMLU Evaluation', exact: true }).click();
+  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
   const region = page.getByRole('region', { name: 'MMLU evaluation', exact: true });
   await region.getByLabel('Evaluation format').selectOption('debate');
   await expect(region.getByLabel('Rounds', { exact: true })).toHaveValue('2');

@@ -129,19 +129,22 @@ test('all debate settings reach the API and provider badges survive migration', 
 
 test('English SPA navigation, direct links and refreshes work', async ({ page }) => {
   await page.goto('/');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
   await page.evaluate(() => { window.spaNavigationMarker = 'preserved'; });
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await nav.getByRole('link', { name: 'Demo', exact: true }).click();
+  await nav.getByRole('link', { name: '50/50 Test', exact: true }).click();
+  await expect(page).toHaveURL(/\/50-50$/);
+  expect(await page.evaluate(() => window.spaNavigationMarker)).toBe('preserved');
+  await page.goto('/debate-room');
   await expect(page).toHaveURL(/\/debate-room$/);
   await expect(page.getByLabel('Question or proposition')).toBeVisible();
-  expect(await page.evaluate(() => window.spaNavigationMarker)).toBe('preserved');
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Debate Room', exact: true })).toBeVisible();
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('#language-switcher')).toHaveCount(0);
-  await page.locator('footer').getByRole('link', { name: 'Enhanced Debate Room', exact: true }).click();
+  await expect(page.locator('footer').getByRole('link', { name: 'Demo', exact: true })).toBeVisible();
+  await nav.getByRole('link', { name: 'Debate Room', exact: true }).click();
   await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
   await expect(page.getByRole('heading', { name: 'Debate Configuration', exact: true })).toBeVisible();
   await page.goBack();
@@ -192,7 +195,7 @@ test('leaving a running debate aborts the request and a new visit starts clean',
   await page.getByRole('button', { name: 'Start debate' }).click();
   await expect(page.getByRole('button', { name: 'Debating…' })).toBeDisabled();
   await expect(page.getByLabel('Question or proposition')).toBeDisabled();
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: '50/50 Test', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.debateAborted)).toBe(true);
   await page.goBack();
   await expect(page.getByLabel('Question or proposition')).toBeEmpty();
@@ -205,7 +208,7 @@ test('debate form and navigation fit a narrow screen', async ({ page }) => {
   await expect(page.getByLabel('Question or proposition')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Demo', exact: true })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate Room', exact: true })).toBeVisible();
 });
 
 test('streamed status and split UTF-8 responses render before completion', async ({ page }) => {
@@ -255,20 +258,20 @@ test('streamed status and split UTF-8 responses render before completion', async
   await expect(page.getByRole('button', { name: 'Start debate' })).toBeEnabled();
 });
 
-test('debate links stay unprefixed and unknown routes redirect to Home', async ({ page }) => {
+test('debate links stay unprefixed and unknown routes redirect to Debate Configuration', async ({ page }) => {
   await page.goto('/debate-room');
   await expect(page).toHaveURL(/\/debate-room$/);
   await expect(page.getByRole('heading', { name: 'Debate Room', exact: true })).toBeVisible();
   await page.goto('/nonexistent');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 });
 
-test('Portfolio is removed from navigation and old URLs fall back to Home', async ({ page }) => {
+test('Portfolio is removed from navigation and old URLs fall back to Debate Configuration', async ({ page }) => {
   for (const path of ['/', '/portfolio', '/en/portfolio', '/es/portfolio']) {
     await page.goto(path);
-    await expect(page).toHaveURL(url => url.pathname === '/');
-    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Welcome to our AI Debate Research Project');
+    await expect(page).toHaveURL(url => url.pathname === '/enhanced-debate/configuration');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Debate Configuration');
     await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Portfolio', exact: true })).toHaveCount(0);
     await expect(page.locator('a[href="/portfolio"]')).toHaveCount(0);
   }
@@ -393,10 +396,10 @@ test('Bootstrap shell retains its custom palette, font and responsive navigation
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('link', { name: 'Demo', exact: true })).not.toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Debate Room', exact: true })).not.toBeVisible();
   await page.getByRole('button', { name: 'Toggle navigation' }).click();
-  await nav.getByRole('link', { name: 'Demo', exact: true }).click();
-  await expect(page).toHaveURL(/\/debate-room$/);
+  await nav.getByRole('link', { name: 'Debate Room', exact: true }).click();
+  await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
 });
 
 test('legacy language bookmarks redirect to English and preserve query strings and hashes', async ({ page }) => {
@@ -405,13 +408,13 @@ test('legacy language bookmarks redirect to English and preserve query strings a
     for (const path of paths) {
       await page.goto(`/${prefix}${path}?source=bookmark#content`);
       await expect(page).toHaveURL(url =>
-        url.pathname === (path || '/') && url.search === '?source=bookmark' && url.hash === '#content');
+        url.pathname === (path || '/enhanced-debate/configuration') && url.search === '?source=bookmark' && url.hash === '#content');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
       await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     }
   }
   await page.goto('/es/nonexistent');
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
 });
 
 test.describe('English-only content', () => {
@@ -420,11 +423,11 @@ test.describe('English-only content', () => {
   test('browser language never changes the content or links', async ({ page }) => {
     for (const path of ['/', '/about', '/enhanced-debate/configuration', '/findings', '/faq', '/contact', '/debate-room']) {
       await page.goto(path);
-      await expect(page).toHaveURL(url => url.pathname === path);
+      await expect(page).toHaveURL(url => url.pathname === (path === '/' ? '/enhanced-debate/configuration' : path));
       await expect(page.locator('html')).toHaveAttribute('lang', 'en');
       await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
       await expect(page.locator('html')).not.toHaveAttribute('data-locale');
-      await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Home', exact: true })).toBeVisible();
+      await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate Room', exact: true })).toBeVisible();
       await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Contact', exact: true })).toHaveCount(0);
       await expect(page.locator('#language-switcher')).toHaveCount(0);
       await expect(page.locator('a[href="/en"], a[href="/es"], a[href^="/en/"], a[href^="/es/"]')).toHaveCount(0);

@@ -10,7 +10,7 @@ test('archive loads real rows through navigation, refresh and legacy direct link
   await page.route('**/debates?*', route => route.fulfill({ json: [debate(7)] }));
   await page.goto('/');
   await page.evaluate(() => { window.spaNavigationMarker = 'preserved'; });
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate Archive', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Archive', exact: true }).click();
   expect(await page.evaluate(() => window.spaNavigationMarker)).toBe('preserved');
   for (const refresh of [false, true]) {
     if (refresh) await page.reload();
@@ -76,6 +76,6 @@ test('loaded archive rows and navigation fit desktop and narrow mobile screens',
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     if (width < 992) await page.getByRole('button', { name: 'Toggle navigation' }).click();
-    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate Archive', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Archive', exact: true })).toBeVisible();
   }
 });

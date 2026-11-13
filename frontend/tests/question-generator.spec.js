@@ -52,7 +52,7 @@ test('Components navigation, request, loading, 50 rows, expansion and regenerati
   await page.goto('/');
   await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: '50/50 Test', exact: true }).click();
-  await expect(page).toHaveURL(/\/components$/);
+  await expect(page).toHaveURL(/\/50-50$/);
   await expect(page.getByRole('heading', { name: '50/50 Debate Question Generator' })).toBeVisible();
   await expect(page.getByText(/not empirically validated/)).toBeVisible();
   await page.getByLabel('Category', { exact: true }).selectOption('Education');
@@ -66,7 +66,7 @@ test('Components navigation, request, loading, 50 rows, expansion and regenerati
   release();
   const questionList = page.locator('.question-list');
   const toggle = questionList.locator('summary');
-  await expect(toggle).toHaveText('View Generated debate questions (50)');
+  await expect(toggle).toHaveText('Generated debate questions (50)');
   await expect(questionList).toHaveJSProperty('open', false);
   await expect(page.getByRole('table', { name: 'Generated debate questions' })).toHaveCount(0);
   await expect(generating).toHaveCount(0);
