@@ -101,13 +101,18 @@ class BalancedEvaluationTest(unittest.TestCase):
                 self.assertEqual(result["initial_agreement"], answers[0] == answers[1])
             if mode in ev.MULTI_AGENT_MODES:
                 independent = ev.balanced_instructions(output_format, independent=True)
-                self.assertEqual(complete.call_args_list[0].kwargs["instructions"], independent)
+                instructions = complete.call_args_list[0].kwargs["instructions"]
+                if mode == "collaborative_convergence":
+                    self.assertTrue(instructions.startswith(independent))
+                else:
+                    self.assertEqual(instructions, independent)
             return saved
 
         for output_format in ("text", "structured"):
             for mode, answers in (("single", ["A"]), ("voting", ["B", "A", "B"]),
                                   ("debate", ["A", "B", "B"]), ("convergence", ["A", "A"]),
-                                  ("convergence", ["A", "B", "A"])):
+                                  ("convergence", ["A", "B", "A"]),
+                                  ("collaborative_convergence", ["A", "A"])):
                 with self.subTest(mode=mode, answers=answers, output_format=output_format):
                     asyncio.run(scenario(mode, answers, output_format))
 

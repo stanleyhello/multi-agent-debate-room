@@ -31,8 +31,10 @@ import DebateRoom from './pages/DebateRoom-02-Eave';
 import Login from './pages/Login';
 import FiftyFiftyQuestionTest from './pages/50-50QuestionTest';
 import Evaluation from './Evaluation';
+import Forecasting from './Forecasting';
 import { AVAILABLE_MODELS } from './debate';
 import './mmlu.css';
+import CollaborationRoom from './pages/CollaborationRoom';
 
 function LegacyRouteRedirect() {
   const { pathname, search, hash } = useLocation();
@@ -59,6 +61,7 @@ function App() {
           <Route element={<RequireAuth />}>
           <Route index element={<LegacyRouteRedirect />} />
           <Route path="mmlu-evaluation" element={<div className="app-page mmlu-page"><Evaluation models={AVAILABLE_MODELS} /></div>} />
+          <Route path="forecasting-evaluation" element={<div className="app-page mmlu-page forecasting-page"><Forecasting /></div>} />
           <Route path="debate-room" element={<DebateRoom />} />
           <Route path="about" element={<About />} />
           <Route path="50-50" element={<FiftyFiftyQuestionTest />} />
@@ -70,6 +73,7 @@ function App() {
             <Route path="analysis" element={<DebateAnalysis />} />
             <Route path="*" element={<Navigate to="/enhanced-debate/configuration" replace />} />
           </Route>
+          <Route path="collaboration-room" element={<CollaborationRoom />} />
           <Route path="findings" element={<Findings />} />
           <Route path="debate-archive" element={<DebateArchive />} />
           <Route path="debate-archive/:runId" element={<DebateArchiveDetail />} />
