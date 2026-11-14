@@ -21,7 +21,9 @@ test('minimal page loads BTF-3 with pilot defaults and no old demo or import UI'
   await expect(page.getByLabel('Reasoning effort')).toHaveValue('medium');
   await expect(page.getByRole('button', { name: 'Try offline demo' })).toHaveCount(0);
   await expect(page.locator('input[type=file]')).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'MMLU Evaluation', exact: true })).toBeVisible();
+  const mmluLink = page.getByRole('link', { name: 'MMLU Test', exact: true });
+  await expect(mmluLink).toBeVisible();
+  await expect(mmluLink).toHaveAttribute('href', '/mmlu-evaluation');
 });
 
 test('prepare makes no inference request; explicit Start pilot launches the saved run', async ({ page }) => {
