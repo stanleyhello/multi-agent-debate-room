@@ -8,8 +8,11 @@ AI Use Citation:
 Assistance Tool:  Github Copilot using GPT-6 Astra
 Scope of Help:  Generate boilerplate for page and component consumption of the 50-50qs.tsx component.
 
-Last Modified On: 
-Last Modified By: 
+Last Modified On: 11/12/2026
+Last Modified By:  Thane Thompson
+Assistance Tool:  Github Copilot using GPT-6 Astra
+Modifications:  Added new page for 50-50 question test using DebateQuestionGenerator component.
+
 */
 
 

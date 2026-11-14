@@ -2,7 +2,7 @@
 File Name:   Navigation.tsx
 Feature:  Navigation component for the site
 
-Created On:   Around 25 OCT 2026
+Created On:   10/19/2026
 Created By:  Thane Thompson
 AI Use Citation:
 Assistance Tool:  Github Copilot using GPT-6 Astra
@@ -10,9 +10,7 @@ Scope of Help:  Generate boilerplate for the navigation component.
 
 Last Modified On:  11/10/2026
 Last Modified By:  Thane Thompson
-AI Use:
-  Assistance Tool:  Github Copilot using GPT-6 Astra
-  Scope of Help:  Add navigation link for 50-50QuestionTest.tsx page
+Modifications:  Adjust navigation links for agreed to page displays
 */
 
 

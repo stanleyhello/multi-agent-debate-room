@@ -1,4 +1,20 @@
-"""Shared turn orchestration for the Debate Room and MMLU evaluation."""
+"""
+File Name:   debate_engine.py
+Feature:  Shared turn orchestration for...
+a) Debate Room
+b) MMLU Test
+c) 50-50 Question Test
+
+Created On:  
+Created By:  Stanley He
+
+Last Modified On: 11/10/2026
+Last Modified By: Thane Thompson
+AI Use Citation:
+Assistance Tool:  Github Copilot Fusion
+Scope of Help:  Insertion of 50-50 Question Test logic into the debate engine.
+
+"""
 
 import asyncio
 import re

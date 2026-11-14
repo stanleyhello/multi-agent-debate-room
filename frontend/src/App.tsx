@@ -10,7 +10,7 @@ Scope of Help:  Convert from one page HTML to React SPA struction.
 
 Last Modified On: 11/10/2026
 Last Modified By:  Thane Thompson
-Change:  Added routing for 50-50QuestionTest page and legacy route redirects.
+Change:  Change routing for 50-50 Question Test page.
 */
 
 

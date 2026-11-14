@@ -1,3 +1,18 @@
+/*
+File Name:   balanced-evaluation.spec.js
+Description:  Playwright tests for 50-50 Questions Test evaluation page and MMLU evaluations
+
+Created On:  
+Created By:  Stanley He
+Change:  Add testing for MMLU evaluations
+
+Last Modified On: 11/12/2026
+Last Modified By:  Thane Thompson
+Assistance Tool:  Github Copilot Fusion
+Change:  Add testing for 50-50 Questions Test evaluation page
+*/
+
+
 import { test, expect } from '@playwright/test';
 
 const generated = {

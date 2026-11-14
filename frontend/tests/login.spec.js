@@ -1,3 +1,17 @@
+/*
+File Name:   login.spec.js
+Description:  Playwright tests for login functionality
+Covers PIN entry, incorrect attempts, and remembered login without paid inference.
+Playwright supplies the local login state; tests skip deployed targets to avoid writes.
+
+Created On:  11/12/2026
+Created By:  Thane Thompson
+Assistance Tool:  Github Copilot Fusion
+Modification:  Created Playwright testing PIN login
+
+Last Modified On: 
+Last Modified By: 
+*/
 import { test, expect } from '@playwright/test';
 
 test.beforeEach(() => {

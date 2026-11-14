@@ -8,12 +8,11 @@ AI Use Citation:
 Assistance Tool:  Github Copilot using GPT-6 Astra
 Scope of Help:  Generate tests for page and component and service for the 50-50qs.tsx component.
 
-Last Modified On: 
-Last Modified By: 
+Last Modified On: 11/12/2026
+Last Modified By:  Thane Thompson
+Assistance Tool:  Github Copilot Fusion
+Scope of Help:  Revise Playwright tests for the 50-50 debate question generator component.
 */
-
-
-
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 

@@ -1,3 +1,20 @@
+/*
+File Name:   Footer.tsx
+Feature:  Footer component for the application
+
+Created On:   10/29/2026
+Created By:  Thane Thompson
+AI Use Citation:
+Assistance Tool:  Github Copilot using GPT-6 Astra
+Scope of Help:  Generate boilerplate for the footer component.
+
+Modified Date:  11/12/2026
+Modified By:  Thane Thompson
+Modifications:  Removed used links
+*/
+
+
+
 import React from 'react';
 import { Container, Row, Col } from 'react-bootstrap';
 import { Link } from 'react-router-dom';

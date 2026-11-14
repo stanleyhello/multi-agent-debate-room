@@ -1,3 +1,17 @@
+"""
+File Name:   main.py
+Purpose:  Main entry point for the backend application.
+
+Created On:  
+Created By:  Stanley He
+
+Last Modified On: 11/10/2026
+Last Modified By: Thane Thompson
+AI Use Citation:
+Assistance Tool:  Github Copilot Fusion
+Scope of Help:  line 294, add for 50-50 Question Test evaluation
+"""
+
 import asyncio
 import json
 import logging

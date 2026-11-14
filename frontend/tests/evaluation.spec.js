@@ -1,6 +1,19 @@
-// Exercises Evaluation.jsx through App.tsx routing with mocked /evaluations APIs.
-// Covers voting, import/resume, frozen samples and setup errors without paid inference.
-// Playwright supplies the local login state; tests skip deployed targets to avoid writes.
+/*
+File Name:   evaluation.spec.js
+Description:  Playwright tests for evaluation testing
+Exercises Evaluation.jsx through App.tsx routing with mocked /evaluations APIs.
+Covers voting, import/resume, frozen samples and setup errors without paid inference.
+Playwright supplies the local login state; tests skip deployed targets to avoid writes.
+
+Created On:  
+Created By:  Stanley He
+
+Last Modified On: 11/12/2026
+Last Modified By:  Thane Thompson
+Assistance Tool:  Github Copilot Fusion
+Change:  Add Playwright elements for 50-50 Questions Test evaluation page
+*/
+
 import { test, expect } from '@playwright/test';
 
 test('voting configures independent agents and displays saved votes and ties', async ({ page }) => {

@@ -3,13 +3,18 @@ File Name:   50-50qs.tsx
 Feature:  Reusable component for generating debate questions
 
 Created On:   11/10/2026
-Modified By:  Thane Thompson
+Created By:  Thane Thompson
 AI Use Citation:
 Assistance Tool:  Github Copilot using GPT-6 Astra
 Scope of Help:  Generate boilerplate tests for the question generator component.
 
-Date Created:  
-Created By: 
+Modified Date:  11/12/2026
+Modified By:  Thane Thompson
+AI Use Citation:
+Assistance Tool:  Github Copilot Fusion
+Scope of Help:  Modify type DebateQuestionGeneratorProps to include new optional props.
+Minor style adjustments for new props.
+
 */
 
 
