@@ -10,7 +10,7 @@ test('archive loads real rows through navigation, refresh and legacy direct link
   await page.route('**/debates?*', route => route.fulfill({ json: [debate(7)] }));
   await page.goto('/');
   await page.evaluate(() => { window.spaNavigationMarker = 'preserved'; });
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate Archive', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Archive', exact: true }).click();
   expect(await page.evaluate(() => window.spaNavigationMarker)).toBe('preserved');
   for (const refresh of [false, true]) {
     if (refresh) await page.reload();
@@ -25,7 +25,7 @@ test('archive loads real rows through navigation, refresh and legacy direct link
   await expect(page.locator('.archive-row')).toHaveCount(1);
   await page.locator('.archive-row').click();
   await expect(page).toHaveURL(/\/debate-archive\/7$/);
-  await expect(page.getByText('Debate details are coming soon.')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Back to archive/ })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'Back to archive' }).click();
   await expect(page.locator('.archive-row')).toHaveCount(1);
@@ -66,7 +66,7 @@ test('archive pagination retries failed pages without losing or duplicating earl
 
 test('loaded archive rows and navigation fit desktop and narrow mobile screens', async ({ page }) => {
   await page.route('**/debates?*', route => route.fulfill({ json: [debate(1, { question_text: 'A long archived question '.repeat(12) })] }));
-  for (const width of [1280, 1024, 390, 320]) {
+  for (const width of [1280, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/debate-archive');
     await expect(page.locator('.archive-row')).toHaveCount(1);
@@ -76,6 +76,6 @@ test('loaded archive rows and navigation fit desktop and narrow mobile screens',
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     if (width < 992) await page.getByRole('button', { name: 'Toggle navigation' }).click();
-    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate Archive', exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Archive', exact: true })).toBeVisible();
   }
 });

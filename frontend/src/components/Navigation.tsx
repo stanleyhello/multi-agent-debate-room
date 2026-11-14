@@ -32,6 +32,8 @@ function Navigation() {
             {/* <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.enhancedDebate}</Nav.Link> */}
             <Nav.Link as={Link} to="/mmlu-evaluation">MMLU Test</Nav.Link>
             <Nav.Link as={Link} to="/50-50">{content.nav['50-50']}</Nav.Link>
+            <Nav.Link as={Link} to="/forecasting-evaluation">Forecasting</Nav.Link>
+            <Nav.Link as={Link} to="/collaboration-room">Collaboration Room</Nav.Link>
             <Nav.Link as={Link} to="/debate-archive">{content.nav.debateArchive}</Nav.Link>
             <Nav.Link as={Link} to="/findings">{content.nav.findings}</Nav.Link>
             {/* <Nav.Link as={Link} to="/faq">{content.nav.faq}</Nav.Link> */}

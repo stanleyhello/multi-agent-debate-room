@@ -7,7 +7,7 @@ import DebateControls from './DebateControls';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
-const isMultiAgent = mode => mode === 'debate' || mode === 'convergence';
+const isMultiAgent = mode => mode === 'debate' || mode === 'convergence' || mode === 'collaborative_convergence';
 const hasComparison = mode => isMultiAgent(mode) || mode === 'voting';
 
 async function evaluationRequest(base, path, body) {
@@ -119,16 +119,20 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
     event.preventDefault();
     const prepare = event.nativeEvent.submitter?.value === 'prepare';
     await act(async () => {
-      const created = await request(prepare ? '/prepare' : '', { model, count: Number(count), seed: Number(seed),
+      const created = await request(prepare ? '/prepare' : '', {
+        model, count: Number(count), seed: Number(seed),
         subjects: subject ? [subject] : [], temperature: Number(temperature), max_tokens: Number(maxTokens),
         concurrency: Number(concurrency), ...(sourceRun ? { source_run_id: sourceRun } : {}),
         ...(unscored && !sourceRun ? { question_set: questionSet } : {}),
         ...(outputFormat === 'structured' ? { output_format: 'structured' } : {}),
         ...(sourceRun && sourceLimit ? { source_limit: Number(sourceLimit) } : {}),
         ...(evaluationMode === 'voting' ? { mode: 'voting', agent_count: Number(agentCount) } : {}),
-        ...(multiAgent ? { mode: evaluationMode, debate: {
-          ...debate, rounds: Number(debate.rounds), argument_word_limit: null,
-        } } : {}) });
+        ...(multiAgent ? {
+          mode: evaluationMode, debate: {
+            ...debate, rounds: Number(debate.rounds), argument_word_limit: null,
+          }
+        } : {})
+      });
       selected.current = created.id;
       setRun(created);
       await refresh();
@@ -160,6 +164,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         onChange={e => setEvaluationMode(e.target.value)}>
         <option value="single">Single agent</option><option value="debate">Debate</option>
         <option value="convergence">Convergence</option>
+        <option value="collaborative_convergence">Collaborative Convergence</option>
         <option value="voting">Voting</option>
       </select></label>
       <label>Question sample<select aria-label="Question sample" value={sourceRun} disabled={busy}
@@ -230,6 +235,12 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         <p className="hint">Independent openings use the exact single-agent {unscored ? 'assessment' : 'solving'} instructions: debate A,
           and both convergence agents. Custom role prompts apply to the other turns. All roles share
           answer-format instructions and parsing; disagreement and locked-answer rules are additional protocol checks.</p>
+        {evaluationMode === 'collaborative_convergence' && (
+          <p className="hint">
+            Agents deliver independent initial answers in Round 1. In subsequent rounds,
+            they engage in interactive back-and-forth discussion until reaching a shared consensus solution.
+          </p>
+        )}
         {evaluationMode === 'convergence' ? <p>A and B choose independently from the same question and options.
           Neither sees the other’s initial answer. If they agree, that is the final answer and the judge is skipped.
           If they disagree, their openings become round 1 of the debate; the remaining rounds and judge work as usual.</p>
@@ -248,8 +259,19 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         Starting a run uses your provider’s API credits.</p>
       <div className="evaluation-actions">
         <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit">
-          {evaluationMode === 'voting' ? 'Start voting evaluation' : evaluationMode === 'convergence' ? 'Start convergence evaluation' : evaluationMode === 'debate' ? 'Start debate evaluation' : 'Start single-agent test'}</button>
-        <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit" name="action" value="prepare">Prepare sample without running</button>
+          {evaluationMode === 'voting'
+            ? 'Start voting evaluation'
+            : evaluationMode === 'convergence'
+              ? 'Start convergence evaluation'
+              : evaluationMode === 'collaborative_convergence'
+                ? 'Start collaboration test'
+                : evaluationMode === 'debate'
+                  ? 'Start debate evaluation'
+                  : 'Start single-agent test'}
+        </button>
+        <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit" name="action" value="prepare">
+          Prepare sample without running
+        </button>
       </div>
     </form>
     {error && <p role="alert" className="error">{error}</p>}
