@@ -1,6 +1,19 @@
-// Exercises Evaluation.jsx through App.tsx routing with mocked /evaluations APIs.
-// Covers voting, import/resume, frozen samples and setup errors without paid inference.
-// Playwright supplies the local login state; tests skip deployed targets to avoid writes.
+/*
+File Name:   evaluation.spec.js
+Description:  Playwright tests for evaluation testing
+Exercises Evaluation.jsx through App.tsx routing with mocked /evaluations APIs.
+Covers voting, import/resume, frozen samples and setup errors without paid inference.
+Playwright supplies the local login state; tests skip deployed targets to avoid writes.
+
+Created On:  
+Created By:  Stanley He
+
+Last Modified On: 11/12/2026
+Last Modified By:  Thane Thompson
+Assistance Tool:  Github Copilot Fusion
+Change:  Add Playwright elements for 50-50 Questions Test evaluation page
+*/
+
 import { test, expect } from '@playwright/test';
 
 test('voting configures independent agents and displays saved votes and ties', async ({ page }) => {
@@ -29,8 +42,8 @@ test('voting configures independent agents and displays saved votes and ties', a
     }
     return route.fulfill({ json: path === '/evaluations' ? (saved ? [saved] : []) : saved });
   });
-  await page.goto('/');
-  await page.getByRole('link', { name: 'MMLU Evaluation', exact: true }).click();
+  await page.goto('/about');
+  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
   await page.getByLabel('Evaluation format').selectOption('voting');
   await expect(page.getByLabel('Number of voting agents')).toHaveValue('3');
   await page.getByLabel('Number of voting agents').fill('4');
@@ -43,7 +56,7 @@ test('voting configures independent agents and displays saved votes and ties', a
   await page.getByText('Agent 1 · A', { exact: true }).click();
   await expect(page.getByText('Independent solution. Final answer: A', { exact: true })).toBeVisible();
   await page.reload();
-  await page.getByRole('link', { name: 'MMLU Evaluation', exact: true }).click();
+  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
   await page.getByLabel('Saved evaluations').selectOption('f'.repeat(32));
   await expect(page.getByText(/4 voting agents · Seeded random tie-breaker/)).toBeVisible();
 });
@@ -79,8 +92,8 @@ test('zero-shot evaluation imports, runs, reloads and resumes saved results', as
     }
     return route.fulfill({ json: saved });
   });
-  await page.goto('/');
-  await page.getByRole('link', { name: 'MMLU Evaluation', exact: true }).click();
+  await page.goto('/about');
+  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Start single-agent test' })).toBeDisabled();
   await page.getByRole('button', { name: 'Import MMLU-Pro' }).click();
   await expect(page.getByText('12,032 test questions · Zero-shot')).toBeVisible();
@@ -92,7 +105,7 @@ test('zero-shot evaluation imports, runs, reloads and resumes saved results', as
   await page.getByRole('button', { name: 'Start single-agent test' }).click();
   await expect(page.getByRole('button', { name: 'Resume unfinished questions' })).toBeVisible();
   await page.reload();
-  await page.getByRole('link', { name: 'MMLU Evaluation', exact: true }).click();
+  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
   await page.getByLabel('Saved evaluations').selectOption('a'.repeat(32));
   await page.getByRole('button', { name: 'Resume unfinished questions' }).click();
   await expect(page.getByText('Accuracy: 50.0%', { exact: true })).toBeVisible();
@@ -130,8 +143,8 @@ test('prepare a 500-question sample without starting inference and reuse it', as
     }
     return route.fulfill({ json: runs });
   });
-  await page.goto('/');
-  await page.getByRole('link', { name: 'MMLU Evaluation', exact: true }).click();
+  await page.goto('/about');
+  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
   await page.getByRole('button', { name: 'Prepare sample without running' }).click();
   await expect(page.getByText('Prepared 500 unique questions. No model requests have started.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start prepared evaluation' })).toBeVisible();
@@ -150,8 +163,8 @@ test('evaluation setup errors are visible without losing settings', async ({ pag
     return route.fulfill({ json: route.request().url().endsWith('/dataset')
       ? { ready: true, revision: 'fixed', test_count: 12032, validation_count: 70, subjects: ['math'] } : [] });
   });
-  await page.goto('/');
-  await page.getByRole('link', { name: 'MMLU Evaluation', exact: true }).click();
+  await page.goto('/about');
+  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
   await page.getByLabel('Questions', { exact: true }).fill('3');
   await page.getByRole('button', { name: 'Start single-agent test' }).click();
   await expect(page.getByRole('alert')).toContainText('OPENROUTER_API_KEY');
