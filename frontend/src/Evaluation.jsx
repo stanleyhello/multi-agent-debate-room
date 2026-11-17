@@ -240,6 +240,7 @@ export default function Evaluation({ models }) {
         ) : (
           <p>Loading debate settings...</p>
         )}
+
         {settingsReady && <p className="hint">{evaluationMode === 'convergence'
           ? `2 model calls when agents agree; ${2 * Number(debate.rounds) + 1} when they disagree, before retries. Up to ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`
           : `${2 * Number(debate.rounds) + 1} model calls per question before retries; ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`} Output limit includes reasoning and
