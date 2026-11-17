@@ -3,7 +3,7 @@ uvicorn==0.42.0
 httpx==0.28.1
 python-dotenv==1.2.4
 asyncpg==0.30.0
-litellm==1.53.1
+litellm==1.109.1
 google-cloud-aiplatform>=1.70.0
 google-auth>=2.30.0
 datasets==4.8.5

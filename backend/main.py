@@ -31,7 +31,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from db import debates
-from providers import api_key_name, ALLOWED_MODELS
+from providers import api_key_name, vertex_location, ALLOWED_MODELS
 
 # for question generation endpoints
 from question_generator import router as question_router
@@ -224,7 +224,10 @@ def completion_cost_usd(response):
 
 
 async def complete(model, instructions, transcript, include_metadata=False, **settings):
-    # LiteLLM automatically inspects os.environ for: OPENAI_API_KEY, ANTHROPIC_API_KEY, or GEMINI_API_KEY
+    # LiteLLM automatically inspects os.environ for: OPENAI_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY,
+    # or VERTEXAI_PROJECT (GCP Vertex AI authenticates via Application Default Credentials).
+    if model.startswith("vertex_ai/"):
+        settings.setdefault("vertex_location", vertex_location(model))
     started = time.monotonic()
     response = await acompletion(
         model=model,
