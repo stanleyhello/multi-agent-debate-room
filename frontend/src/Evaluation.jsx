@@ -233,12 +233,12 @@ export default function Evaluation({ models }) {
             onChange={patch => setDebate(value => ({ ...value, ...patch }))}
             models={models}
             disabled={busy}
-            idPrefix="mmlu"
+            idPrefix={unscored ? '50-50' : 'mmlu'}
             showWordLimit={false}
             showJudge={evaluationMode !== 'collaborative_convergence'}
           />
         ) : (
-          <p>Loading debate settings…</p>
+          <p>Loading debate settings...</p>
         )}
         {settingsReady && <p className="hint">{evaluationMode === 'convergence'
           ? `2 model calls when agents agree; ${2 * Number(debate.rounds) + 1} when they disagree, before retries. Up to ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`
