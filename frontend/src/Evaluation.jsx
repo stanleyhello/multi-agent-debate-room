@@ -10,8 +10,8 @@ const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
 const isMultiAgent = mode => mode === 'debate' || mode === 'convergence' || mode === 'collaborative_convergence';
 const hasComparison = mode => isMultiAgent(mode) || mode === 'voting';
 
-async function request(path, body) {
-  const response = await fetch(`${apiUrl}/evaluations${path}`, body === undefined ? {} : {
+async function evaluationRequest(base, path, body) {
+  const response = await fetch(`${apiUrl}${base}${path}`, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
   const data = await response.json();
@@ -19,12 +19,18 @@ async function request(path, body) {
   return data;
 }
 
-export default function Evaluation({ models }) {
-  const [dataset, setDataset] = useState(null);
+export default function Evaluation({ models, unscored = false, questionSet = null, questionSource = null, generating = false }) {
+  const base = unscored ? '/question-evaluations' : '/evaluations';
+  const request = (path, body) => evaluationRequest(base, path, body);
+  const [importedDataset, setDataset] = useState(null);
+  const dataset = unscored ? (questionSet && {
+    ready: true, revision: questionSet.question_set_id, test_count: questionSet.questions.length,
+    subjects: [...new Set(questionSet.questions.map(q => q.category))],
+  }) : importedDataset;
   const [runs, setRuns] = useState([]);
   const [run, setRun] = useState(null);
   const [model, setModel] = useState(models[0].id);
-  const [count, setCount] = useState(500);
+  const [count, setCount] = useState(unscored ? 50 : 500);
   const [seed, setSeed] = useState(42);
   const [subject, setSubject] = useState('');
   const [temperature, setTemperature] = useState(0);
@@ -47,14 +53,22 @@ export default function Evaluation({ models }) {
   const multiAgent = isMultiAgent(evaluationMode);
   const settingsReady = debate && settingsMode === evaluationMode;
   const resultFormat = run?.mode === 'voting' ? 'Voting' : run?.mode === 'convergence' ? 'Convergence' : 'Debate';
+  const subjects = unscored && sourceRun
+    ? Object.keys(runs.find(saved => saved.id === sourceRun)?.summary.subjects || {})
+    : dataset?.subjects || [];
 
   async function refresh() {
-    const [info, saved] = await Promise.all([request('/dataset'), request('')]);
+    const [info, saved] = await Promise.all([unscored ? Promise.resolve(null) : request('/dataset'), request('')]);
     setDataset(info);
     setRuns(saved);
   }
 
   useEffect(() => { refresh().catch(err => setError(err.message)); }, []);
+  useEffect(() => {
+    if (!unscored || !questionSet) return;
+    setSourceRun(''); setSourceLimit(''); setSubject(''); setCount(50);
+    setNotice('Generated questions are selected for the next sample. Existing saved runs are unchanged.');
+  }, [questionSet]);
   useEffect(() => { setResultPage(0); setComparisonPage(0); }, [run?.id]);
   useEffect(() => {
     if (!isMultiAgent(evaluationMode)) return;
@@ -109,6 +123,7 @@ export default function Evaluation({ models }) {
         model, count: Number(count), seed: Number(seed),
         subjects: subject ? [subject] : [], temperature: Number(temperature), max_tokens: Number(maxTokens),
         concurrency: Number(concurrency), ...(sourceRun ? { source_run_id: sourceRun } : {}),
+        ...(unscored && !sourceRun ? { question_set: questionSet } : {}),
         ...(outputFormat === 'structured' ? { output_format: 'structured' } : {}),
         ...(sourceRun && sourceLimit ? { source_limit: Number(sourceLimit) } : {}),
         ...(evaluationMode === 'voting' ? { mode: 'voting', agent_count: Number(agentCount) } : {}),
@@ -125,13 +140,15 @@ export default function Evaluation({ models }) {
     });
   }
 
-  return <section aria-label="MMLU evaluation">
-    <h2 className="evaluation-title">MMLU Evaluation</h2>
+  return <section aria-label={unscored ? '50/50 evaluation' : 'MMLU evaluation'}>
+    <h2 className="evaluation-title">{unscored ? '50/50 Evaluation' : 'MMLU Evaluation'}</h2>
+    {unscored ? <p>Compare single-agent, debate, convergence, and independent voting on the same generated questions.
+      Positions A and B are choices, not correct answers. Report selections and agreement, not accuracy.</p> :
     <p>Compare single-agent, debate, convergence, and independent voting on the same saved questions.
-      Zero-shot, with no solved examples. Answer keys stay out of model prompts.</p>
+      Zero-shot, with no solved examples. Answer keys stay out of model prompts.</p>}
     <article>
       <h2>Question set</h2>
-      {dataset?.ready ? <>
+      {unscored ? questionSource?.(busy) : dataset?.ready ? <>
         <p>{dataset.test_count.toLocaleString()} test questions · Zero-shot</p>
         <p className="hint">Dataset revision: <code>{dataset.revision}</code></p>
       </> : <>
@@ -156,7 +173,7 @@ export default function Evaluation({ models }) {
           setSourceRun(id);
           setSourceLimit('');
           const source = runs.find(r => r.id === id);
-          setCount(source?.summary.total ?? 500);
+          setCount(source?.summary.total ?? (unscored ? 50 : 500));
           setSeed(source?.configuration.seed ?? 42);
           setSubject(source?.configuration.subjects?.length === 1 ? source.configuration.subjects[0] : '');
         }}>
@@ -173,8 +190,8 @@ export default function Evaluation({ models }) {
         <option value="">Full saved sample</option>
         {runs.find(r => r.id === sourceRun)?.summary.total >= 10 && <option value="10">First 10 questions · pilot</option>}
       </select></label>}
-      <p className="hint">The baseline defaults to 500 unique questions. Reusing a saved sample keeps the exact
-        question IDs, order, options, and dataset version, regardless of later dataset updates.</p>
+      <p className="hint">{unscored ? 'New samples default to all 50 generated questions. ' : 'The baseline defaults to 500 unique questions. '}
+        Reusing a saved sample keeps the exact question IDs, order, options, and dataset version, regardless of later dataset updates.</p>
       <div className="evaluation-controls">
         <label>Answer format<select aria-label="Answer format" value={outputFormat}
           onChange={e => setOutputFormat(e.target.value)} disabled={busy}>
@@ -189,9 +206,11 @@ export default function Evaluation({ models }) {
           onChange={e => setAgentCount(e.target.value)} disabled={busy} /></label>}
         <label>Subject<select aria-label="Subject" value={subject} onChange={e => setSubject(e.target.value)} disabled={busy || Boolean(sourceRun)}>
           <option value="">All subjects</option>
-          {dataset?.subjects?.map(s => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}
+          {subjects.map(s => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}
         </select></label>
-        <label>Questions<input type="number" min="1" max={dataset?.test_count || 12032} required value={count}
+        <label>Questions<input type="number" min="1" max={unscored
+          ? (subject ? questionSet?.questions.filter(q => q.category === subject).length : 50) || 50
+          : dataset?.test_count || 12032} required value={count}
           onChange={e => setCount(e.target.value)} disabled={busy || Boolean(sourceRun)} /></label>
         <label>Sample seed<input type="number" min="0" max="4294967295" required value={seed}
           onChange={e => setSeed(e.target.value)} disabled={busy || Boolean(sourceRun)} /></label>
@@ -207,13 +226,13 @@ export default function Evaluation({ models }) {
         Incomplete responses still count as invalid.</p>}
       <p className="hint">The output budget includes reasoning and the visible answer. A larger budget can
         help genuine cutoffs, but does not fix repetitive looping or multiple-choice formatting errors.</p>
-      {evaluationMode === 'voting' && <p>Each of the {agentCount} agents independently solves the question using the selected model,
+      {evaluationMode === 'voting' && <p>Each of the {agentCount} agents independently {unscored ? 'assesses the positions' : 'solves the question'} using the selected model,
         without seeing other responses. The option with the most valid votes wins. Ties are broken randomly
         using the saved sample seed and question ID. Invalid responses are excluded; no valid votes means an invalid result.
         {' '}{Number(count) * Number(agentCount)} model calls before retries. Agents run one at a time per question,
         with up to {concurrency} questions running at once. At temperature 0, agents may produce identical answers.</p>}
       {multiAgent && <>
-        <p className="hint">Independent openings use the exact single-agent solving instructions: debate A,
+        <p className="hint">Independent openings use the exact single-agent {unscored ? 'assessment' : 'solving'} instructions: debate A,
           and both convergence agents. Custom role prompts apply to the other turns. All roles share
           answer-format instructions and parsing; disagreement and locked-answer rules are additional protocol checks.</p>
         {evaluationMode === 'collaborative_convergence' && (
@@ -251,7 +270,7 @@ export default function Evaluation({ models }) {
         it does not guarantee identical model responses. Batch size controls how many questions run at once.
         Starting a run uses your provider’s API credits.</p>
       <div className="evaluation-actions">
-        <button disabled={busy || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit">
+        <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit">
           {evaluationMode === 'voting'
             ? 'Start voting evaluation'
             : evaluationMode === 'convergence'
@@ -262,7 +281,7 @@ export default function Evaluation({ models }) {
                   ? 'Start debate evaluation'
                   : 'Start single-agent test'}
         </button>
-        <button disabled={busy || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit" name="action" value="prepare">
+        <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit" name="action" value="prepare">
           Prepare sample without running
         </button>
       </div>
@@ -287,6 +306,16 @@ export default function Evaluation({ models }) {
         {run.status === 'running' && ` · ${run.active_question_ids?.length || 0} active`}
         {run.summary.errors > 0 && ` · ${run.summary.errors} request errors`}</p>
       <progress value={run.summary.answered} max={run.summary.total} aria-label="Evaluation progress" />
+      {unscored ? <>
+        <p><strong>Position A: {run.summary.selection_counts.A} ({percent(run.summary.selection_rates.A)})</strong>
+          {' '}· Position B: {run.summary.selection_counts.B} ({percent(run.summary.selection_rates.B)})
+          {' '}· {run.summary.invalid} invalid answers · Valid selections: {percent(run.summary.valid_rate)}
+          {' '}· {run.summary.total_tokens.toLocaleString()} recorded tokens
+          {' '}· {(run.summary.latency_ms / 1000).toFixed(1)} seconds of recorded requests</p>
+        <p className="hint">Position percentages use valid selections only. Valid-selection rate uses all sampled questions.
+          Neither position is scored as correct. Results do not establish question balance or model accuracy.
+          Failed requests may have unreported token usage.</p>
+      </> : <>
       <p><strong>Accuracy: {percent(run.summary.accuracy)}</strong> · {run.summary.correct} correct
         · {run.summary.invalid} invalid answers · {run.summary.total_tokens.toLocaleString()} recorded tokens
         · {(run.summary.latency_ms / 1000).toFixed(1)} seconds of recorded requests</p>
@@ -295,6 +324,7 @@ export default function Evaluation({ models }) {
       {run.summary.accuracy_interval && <p>Approximate 95% accuracy interval: <strong>
         {percent(run.summary.accuracy_interval.lower)}–{percent(run.summary.accuracy_interval.upper)}</strong>
         {run.status !== 'completed' && ' (provisional while the run is incomplete)'}.</p>}
+      </>}
       <p>{run.summary.truncated ?? 0} responses hit the output limit.</p>
       {run.mode === 'convergence' && <p>Initial agreement: {run.summary.agreement_count ?? 0}
         {' '}· Initial disagreement: {run.summary.disagreement_count ?? 0} · Judge completed: {run.summary.judge_completed ?? 0}</p>}
@@ -310,6 +340,12 @@ export default function Evaluation({ models }) {
       {comparison && <section aria-label="Baseline comparison" className="comparison">
         <h2>Single agent vs {resultFormat.toLowerCase()} {comparison.provisional && '· provisional'}</h2>
         <p>Same {comparison.total} questions · baseline {comparison.baseline_run_id.slice(0, 8)}</p>
+        {unscored ? <>
+          <p><strong>Selection agreement: {percent(comparison.agreement_rate)}</strong>
+            {' '}· {comparison.unchanged} unchanged · {comparison.changed} changed</p>
+          <p>{comparison.paired_valid} valid pairs · {comparison.invalid} invalid pairs
+            {' '}· {comparison.pending} unfinished or request errors</p>
+        </> : <>
         <div className="comparison-stats">
           <p>Single agent<br /><strong>{percent(comparison.baseline_accuracy)}</strong></p>
           <p>{resultFormat}<br /><strong>{percent(comparison.debate_accuracy)}</strong></p>
@@ -317,10 +353,13 @@ export default function Evaluation({ models }) {
         </div>
         <p>{comparison.improved} wrong → correct · {comparison.regressed} correct → wrong
           · {comparison.pending} unfinished or request errors</p>
+        </>}
         <p>Valid final answers: {percent(comparison.baseline_valid_rate)} single agent
           vs {percent(comparison.debate_valid_rate)} {resultFormat.toLowerCase()}.</p>
-        <p className="hint">These scores use all selected questions, including invalid answers as wrong.
-          Incomplete comparisons are provisional. Tokens: {comparison.baseline_tokens.toLocaleString()} single
+        <p className="hint">{unscored
+          ? 'Agreement uses pairs with valid selections in both runs. Changes are not improvements or regressions.'
+          : 'These scores use all selected questions, including invalid answers as wrong.'}
+          {' '}Incomplete comparisons are provisional. Tokens: {comparison.baseline_tokens.toLocaleString()} single
           vs {comparison.debate_tokens.toLocaleString()} {resultFormat.toLowerCase()}. Summed request time:
           {(comparison.baseline_latency_ms / 1000).toFixed(1)}s vs {(comparison.debate_latency_ms / 1000).toFixed(1)}s.</p>
         <div className="table-scroll"><table>
@@ -328,8 +367,8 @@ export default function Evaluation({ models }) {
           <thead><tr><th>Question</th><th>Single agent</th><th>{resultFormat}</th><th>Change</th></tr></thead>
           <tbody>{comparison.rows.slice(comparisonPage * 25, (comparisonPage + 1) * 25).map(row =>
             <tr key={row.question_id}><td>{row.question_id}</td>
-              <td>{row.baseline_answer || '—'} {row.baseline_correct ? '✓' : '✗'}</td>
-              <td>{row.debate_answer || '—'} {row.debate_status === 'pending' || row.debate_status === 'error' ? '' : row.debate_correct ? '✓' : '✗'}</td>
+              <td>{row.baseline_answer || '—'} {!unscored && (row.baseline_correct ? '✓' : '✗')}</td>
+              <td>{row.debate_answer || '—'} {!unscored && (row.debate_status === 'pending' || row.debate_status === 'error' ? '' : row.debate_correct ? '✓' : '✗')}</td>
               <td>{row.outcome.replaceAll('_', ' ')}</td></tr>)}</tbody>
         </table></div>
         {comparison.rows.length > 25 && <div className="evaluation-actions">
@@ -342,11 +381,11 @@ export default function Evaluation({ models }) {
         {run.status === 'running' ? <button disabled={busy} type="button" onClick={() => act(async () => {
           const response = await request(`/${run.id}/pause`, {}); setNotice(response.message);
         })}>Pause after active questions</button> : run.status !== 'completed' &&
-        <button disabled={busy} type="button" onClick={() => act(async () => {
-          setRun(await request(`/${run.id}/resume`, {}));
-        })}>{run.status === 'pending' ? 'Start prepared evaluation' : 'Resume unfinished questions'}</button>}
-        <a href={`${apiUrl}/evaluations/${run.id}/export`} download>Download results JSON</a>
-        <a href={`${apiUrl}/evaluations/${run.id}/sample`} download>Download question sample</a>
+          <button disabled={busy} type="button" onClick={() => act(async () => {
+            setRun(await request(`/${run.id}/resume`, {}));
+          })}>{run.status === 'pending' ? 'Start prepared evaluation' : 'Resume unfinished questions'}</button>}
+        <a href={`${apiUrl}${base}/${run.id}/export`} download>Download results JSON</a>
+        <a href={`${apiUrl}${base}/${run.id}/sample`} download>Download question sample</a>
         <button type="button" disabled={busy} onClick={() => {
           setSourceRun(run.id); setSourceLimit(''); setCount(run.summary.total); setSeed(run.configuration.seed);
           setSubject(run.configuration.subjects.length === 1 ? run.configuration.subjects[0] : '');
@@ -361,11 +400,14 @@ export default function Evaluation({ models }) {
       {run.mode === 'voting' && Object.entries(run.active_votes || {}).map(([qid, votes]) =>
         <p key={`active-votes-${qid}`}>Active question {qid} · {votes.length} / {run.configuration.agent_count} saved votes</p>)}
       <div className="table-scroll"><table>
-        <caption>Accuracy by subject</caption>
-        <thead><tr><th>Subject</th><th>Answered / selected</th><th>Correct</th><th>Accuracy</th></tr></thead>
+        <caption>{unscored ? 'Selections by subject' : 'Accuracy by subject'}</caption>
+        <thead><tr><th>Subject</th><th>Answered / selected</th>
+          {unscored ? <><th>Position A</th><th>Position B</th><th>Valid selections</th></> : <><th>Correct</th><th>Accuracy</th></>}
+        </tr></thead>
         <tbody>{Object.entries(run.summary.subjects).map(([name, s]) =>
           <tr key={name}><td>{name.replaceAll('_', ' ')}</td><td>{s.answered} / {s.total}</td>
-            <td>{s.correct}</td><td>{percent(s.accuracy)}</td></tr>)}</tbody>
+            {unscored ? <><td>{s.selection_counts.A}</td><td>{s.selection_counts.B}</td><td>{percent(s.valid_rate)}</td></>
+              : <><td>{s.correct}</td><td>{percent(s.accuracy)}</td></>}</tr>)}</tbody>
       </table></div>
       {run.results.length > 25 && <div className="evaluation-actions">
         <button type="button" disabled={resultPage === 0} onClick={() => setResultPage(p => p - 1)}>Previous answers</button>
@@ -374,10 +416,11 @@ export default function Evaluation({ models }) {
       </div>}
       {run.results.slice(resultPage * 25, (resultPage + 1) * 25).map(result => <details key={result.question_id}>
         <summary>Question {result.question_id} · {result.category} · {result.status === 'error'
-          ? 'Request error' : result.status === 'invalid' ? 'Invalid answer' : result.correct ? 'Correct' : 'Incorrect'}</summary>
+          ? 'Request error' : result.status === 'invalid' ? 'Invalid answer' : unscored
+            ? `Selected ${result.selected_option}` : result.correct ? 'Correct' : 'Incorrect'}</summary>
         <p className="contribution">{result.question}</p>
         <ol type="A">{result.options.map((option, i) => <li key={i}>{option}</li>)}</ol>
-        <p>Selected: {result.selected_option || '—'} · Correct answer: {result.answer}</p>
+        <p>Selected: {result.selected_option || '—'}{!unscored && <> · Correct answer: {result.answer}</>}</p>
         {run.mode === 'voting' && <>
           <p>Vote totals: {Object.entries(result.vote_counts || {}).map(([option, total]) => `${option}: ${total}`).join(' · ') || 'No valid votes'}
             {' '}· Valid voters: {result.valid_vote_count ?? 0} / {run.configuration.agent_count}

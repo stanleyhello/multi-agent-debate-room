@@ -1,10 +1,17 @@
-#
-# Generative AI Code Citation
-# This code was generated with the help of Claude Code.  
-# These transcripts (availabile in ddocs/genai_prompts/task_83_claude_prompts.md, 
-# docs/genai_prompts/task_101_claude_prompts.md, docs/genai_prompts/task_102_103_claude_prompts.md,
-# and docs/genai_prompts/task_86_claude_prompts.md) documents the GenAI interaction that led to my code.
-# 
+"""
+File Name:   main.py
+Purpose:  Main entry point for the backend application.
+
+Created On:  
+Created By:  Stanley He
+
+Last Modified On: 11/10/2026
+Last Modified By: Thane Thompson
+AI Use Citation:
+Assistance Tool:  Github Copilot Fusion
+Scope of Help:  line 294, add for 50-50 Question Test evaluation
+"""
+
 import asyncio
 import json
 import logging
@@ -390,6 +397,7 @@ async def debate(body: DebateRequest):
 from evaluation import router as evaluation_router
 
 app.include_router(evaluation_router(complete, ALLOWED_MODELS))
+app.include_router(evaluation_router(complete, ALLOWED_MODELS, unscored=True))
 
 from forecasting_api import router as forecasting_router
 app.include_router(forecasting_router(complete))

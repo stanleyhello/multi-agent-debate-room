@@ -1,3 +1,20 @@
+/*
+File Name:   Footer.tsx
+Feature:  Footer component for the application
+
+Created On:   10/29/2026
+Created By:  Thane Thompson
+AI Use Citation:
+Assistance Tool:  Github Copilot using GPT-6 Astra
+Scope of Help:  Generate boilerplate for the footer component.
+
+Modified Date:  11/12/2026
+Modified By:  Thane Thompson
+Modifications:  Removed used links
+*/
+
+
+
 import React from 'react';
 import { Container, Row, Col } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
@@ -18,7 +35,7 @@ function Footer() {
               <li><Link to="/" className="text-light">{content.nav.home}</Link></li>
               <li><Link to="/debate-room" className="text-light">{content.nav.debateRoom}</Link></li>
               {/* <li><Link to="/about" className="text-light">{content.nav.about}</Link></li> */}
-              <li><Link to="/enhanced-debate/configuration" className="text-light">{content.nav.enhancedDebate}</Link></li>
+              {/* <li><Link to="/enhanced-debate/configuration" className="text-light">{content.nav.enhancedDebate}</Link></li> */}
               {/* <li><Link to="/contact" className="text-light">{content.nav.contact}</Link></li> */}
             </ul>
           </Col>
