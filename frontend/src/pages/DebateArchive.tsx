@@ -136,6 +136,9 @@ function DebateArchive() {
   }, []);
 
   useEffect(() => {
+    // Drop the previous tab's rows so a failed first request can't be retried at a stale offset.
+    setItems([]);
+    setHasMore(false);
     load(0, format); // refetch from the first page whenever the tab changes
     return () => abortRef.current?.abort();
   }, [load, format]);

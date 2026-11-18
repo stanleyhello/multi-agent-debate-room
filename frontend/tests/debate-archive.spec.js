@@ -100,3 +100,24 @@ test('archive shows format labels and tabs filter by format', async ({ page }) =
   await expect(page.locator('.archive-row .page-badge').first()).toHaveText('Collaboration Room');
   expect(requests).toEqual([null, 'collaboration_room']);
 });
+
+test('retry after a failed tab switch reloads the first page of the new tab', async ({ page }) => {
+  let failTab = true;
+  const requests = [];
+  await page.route('**/debates?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    const format = params.get('format');
+    requests.push({ format, offset: params.get('offset') });
+    if (!format) return route.fulfill({ json: Array.from({ length: 20 }, (_, i) => debate(i + 1)) });
+    return route.fulfill(failTab ? { status: 503, json: {} } : { json: [debate(100, { format })] });
+  });
+  await page.goto('/debate-archive');
+  await expect(page.locator('.archive-row')).toHaveCount(20);
+  await page.getByRole('tab', { name: 'Collaboration Room' }).click();
+  await expect(page.getByRole('alert')).toBeVisible();
+  failTab = false;
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('.archive-row')).toHaveCount(1);
+  await expect(page.locator('.archive-row .page-badge').first()).toHaveText('Collaboration Room');
+  expect(requests.at(-1)).toEqual({ format: 'collaboration_room', offset: '0' });
+});
