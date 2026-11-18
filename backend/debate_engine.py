@@ -622,8 +622,10 @@ class CollaborativeConvergenceProtocol(MultipleChoiceProtocol):
         single_choice=False,
         output_format="text",
         unified=False,
+        agent_models=None,
     ):
         super().__init__(prompt, option_count, single_choice, output_format, unified)
+        self.agent_models = agent_models
 
     def schedule(self, request):
         # Round 1: Independent initial responses
@@ -695,7 +697,7 @@ class CollaborativeConvergenceProtocol(MultipleChoiceProtocol):
             round_turns = [
                 t for t in history if t.get("round") == latest_round and t.get("valid")
             ]
-            if len(round_turns) == 2:
+            if len(round_turns) >= 2:
                 opt_a = round_turns[0].get("selected_option")
                 opt_b = round_turns[1].get("selected_option")
                 if opt_a and opt_a == opt_b:
