@@ -1,7 +1,14 @@
+/*
+File Name:   debate-archive.spec.js
+AI Use Citation:
+Assistance Tool:  Claude Code
+Scope of Help:  Add format to mocked rows and the format label / tab filter test
+Transcript:  docs/genai_prompts/ne-collaborationroom-saving.md
+*/
 import { test, expect } from '@playwright/test';
 
 const debate = (id, extra = {}) => ({ run_id: id, question_text: `Archived question ${id}`,
-  status: 'completed', started_at: '2026-11-05T12:00:00Z', round_count: 2, source: 'app',
+  status: 'completed', started_at: '2026-11-05T12:00:00Z', round_count: 2, source: 'app', format: 'debate_room',
   participants: [{ label: 'Agent A', model: 'gpt-6-luna', provider: 'openai', assigned_side: 'for' },
     { label: 'Agent B', model: 'claude-haiku-5-5', provider: 'anthropic', assigned_side: 'against' }],
   winner: 'Agent A', ...extra });
@@ -78,4 +85,18 @@ test('loaded archive rows and navigation fit desktop and narrow mobile screens',
     if (width < 992) await page.getByRole('button', { name: 'Toggle navigation' }).click();
     await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Archive', exact: true })).toBeVisible();
   }
+});
+
+test('archive shows format labels and tabs filter by format', async ({ page }) => {
+  const requests = [];
+  await page.route('**/debates?*', route => {
+    const format = new URL(route.request().url()).searchParams.get('format');
+    requests.push(format);
+    route.fulfill({ json: [debate(format ? 2 : 1, { format: format ?? 'debate_room' })] });
+  });
+  await page.goto('/debate-archive');
+  await expect(page.locator('.archive-row .page-badge').first()).toHaveText('Debate Room');
+  await page.getByRole('tab', { name: 'Collaboration Room' }).click();
+  await expect(page.locator('.archive-row .page-badge').first()).toHaveText('Collaboration Room');
+  expect(requests).toEqual([null, 'collaboration_room']);
 });

@@ -13,6 +13,10 @@ Modified By:  Thane Thompson
 AI Use Citation:
 Assistance Tool:  Github Copilot using GPT-6 Astra
 Scope of Help:  Add def test_generator_cors_allows_json_content()
+AI Use Citation:
+Assistance Tool:  Claude Code
+Scope of Help:  Add test_collaboration_mode_saved_with_collaboration_format
+Transcript:  docs/genai_prompts/ne-collaborationroom-saving.md
 """
 
 
@@ -162,6 +166,15 @@ class DebateTest(unittest.TestCase):
         self.assertIs(events[-2]['ok'], True)
         finish.assert_awaited_once()
         self.assertEqual(finish.await_args.args[1:], (7, 'completed'))
+
+    def test_collaboration_mode_saved_with_collaboration_format(self):
+        start = AsyncMock(return_value={'run_id': 7, 'run_agents': {}})
+        with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', AsyncMock(return_value=('Argument', {}))), \
+                patch.multiple('main.debates', start_run=start, finish_run=AsyncMock(return_value=True),
+                               save_message=AsyncMock(return_value=True), save_judgment=AsyncMock(return_value=True)):
+            self.client.post('/debate', json={'question': 'Test', 'rounds': 1, 'mode': 'collaborative_convergence'})
+            self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
+        self.assertEqual([c.args[4] for c in start.await_args_list], ['collaboration_room', 'debate_room'])
 
     def test_saved_event_not_ok_without_database(self):
         events = self._saved_events(start_run=AsyncMock(return_value=None), finish_run=AsyncMock(return_value=False))

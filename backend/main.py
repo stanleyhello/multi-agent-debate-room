@@ -14,6 +14,10 @@ AI Use Citation:
 Assistance Tool:  Claude Code
 Scope of Help:  Collaboration Room fix: route to CollaborationRoomProtocol and report stream failures as error events.
 Transcript:  docs/genai_prompts/ne-collaborationroom-bugfixes.md
+AI Use Citation:
+Assistance Tool:  Claude Code
+Scope of Help:  Save a run format (debate_room / collaboration_room) and filter the archive list by it.
+Transcript:  docs/genai_prompts/ne-collaborationroom-saving.md
 """
 
 import asyncio
@@ -139,6 +143,7 @@ class DebateSummary(BaseModel):
     completed_at: Optional[datetime] = None
     round_count: int
     source: Literal["app", "research"]
+    format: str
     participants: list[ParticipantOut]
 
 
@@ -178,9 +183,11 @@ class DebateDetail(DebateSummary):
 async def list_debates(
     limit: int = Query(20, ge=1, le=100),
     offset: int = Query(0, ge=0),
+    # A Literal makes FastAPI reject unknown formats with 422 instead of silently returning an empty list.
+    format: Optional[Literal["debate_room", "collaboration_room"]] = None,
     conn=Depends(get_conn),
 ):
-    return await debates.list_runs(conn, limit, offset)
+    return await debates.list_runs(conn, limit, offset, format)
 
 
 @app.get("/debates/{run_id}", response_model=DebateDetail)
@@ -338,7 +345,9 @@ async def run_debate(request: DebateRequest):
         }
         for i, label in enumerate(order, start=1)
     ]
-    run = await debates.start_run(pool, request.question, request.rounds, participants)
+    # The mode is the only thing that distinguishes the two rooms; both save through this same path.
+    run_format = "collaboration_room" if request.mode == "collaborative_convergence" else "debate_room"
+    run = await debates.start_run(pool, request.question, request.rounds, participants, run_format)
     run_id = run["run_id"] if run else None
     persistence_ok = run is not None
     finalized = False  # True once the final status has been written

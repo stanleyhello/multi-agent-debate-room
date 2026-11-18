@@ -14,6 +14,7 @@
 -- 1) Database design inspiration from 
 -- 2) AI help from Google Cloud Assist
 -- 3) AI help from ChatGPT
+-- 4) AI help from Claude Code (debate_run.format column and index; transcript: docs/genai_prompts/ne-collaborationroom-saving.md)
 -- ============================================================
 
 -- Fail safely if pgAdmin is connected to the wrong database.
@@ -136,6 +137,7 @@ CREATE TABLE debate_run (
     random_seed BIGINT,
     round_count INTEGER NOT NULL DEFAULT 3,
     status VARCHAR(30) NOT NULL DEFAULT 'pending',
+    format VARCHAR(50) NOT NULL DEFAULT 'debate_room',
     runtime_configuration JSONB NOT NULL DEFAULT '{}'::jsonb,
     metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -328,6 +330,9 @@ CREATE INDEX idx_debate_run_question
 
 CREATE INDEX idx_debate_run_status
     ON debate_run(status);
+
+CREATE INDEX idx_debate_run_format
+    ON debate_run(format);
 
 CREATE INDEX idx_run_agent_agent
     ON debate_run_agent(agent_id);
