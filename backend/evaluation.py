@@ -27,18 +27,21 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
+from question_generator import QuestionSet, normalize as normalize_question
 from providers import api_key_name
 from answer_format import (STRUCTURED_VERSION, decode as decode_answer,
                            request_settings as answer_settings, visible as visible_answer)
 from debate_engine import (DebateSettings, MultipleChoiceProtocol, debate_events, prediction,
                            mmlu_settings, MMLU_PROTOCOL_VERSION, ConvergenceProtocol, CollaborativeConvergenceProtocol, CONVERGENCE_PROTOCOL_VERSION,
                            ANSWER_PARSER_VERSION,
-                           mmlu_instructions, MMLU_SHARED_PROMPT_VERSION)
+                           mmlu_instructions, MMLU_SHARED_PROMPT_VERSION,
+                           balanced_instructions, balanced_settings)
 
 MULTI_AGENT_MODES = ('debate', 'convergence', 'collaborative_convergence')
 COMPARISON_MODES = (*MULTI_AGENT_MODES, 'voting')
 
 DATASET = "TIGER-Lab/MMLU-Pro"
+BALANCED_DATASET = "generated-50-50"
 PROMPT_VERSION = "mmlu-pro-zero-shot-v3"
 INSTRUCTIONS = mmlu_instructions(independent=True)
 LETTERS = "ABCDEFGHIJ"
@@ -167,10 +170,28 @@ def get_run(run_id):
     return read(path)
 
 
+def is_unscored(run):
+    return run.get("dataset") == BALANCED_DATASET
+
+
+def correctness(run, question, selected):
+    return None if is_unscored(run) else selected == question["answer"]
+
+
+def selection_summary(questions, results):
+    selected = [results.get(str(q["question_id"]), {}) for q in questions]
+    counts = {option: sum(r.get("status") == "answered" and r.get("selected_option") == option
+                          for r in selected) for option in "AB"}
+    valid = sum(counts.values())
+    return {"valid": valid, "selection_counts": counts,
+            "selection_rates": {option: count / valid if valid else None for option, count in counts.items()},
+            "valid_rate": valid / len(questions) if questions else None}
+
+
 def summary(run):
     results = list(run["results"].values())
     answered = [r for r in results if r["status"] != "error"]
-    correct = sum(r.get("correct", False) for r in answered)
+    correct = sum(bool(r.get("correct")) for r in answered)
     subjects = {}
     for question in run["questions"]:
         subject = subjects.setdefault(question["category"], {"total": 0, "answered": 0, "correct": 0, "errors": 0})
@@ -192,7 +213,7 @@ def summary(run):
         half_width = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denominator
         interval = {"method": "wilson", "level": 0.95, "lower": max(0, center - half_width),
                     "upper": min(1, center + half_width)}
-    return {"total": len(run["questions"]), "answered": len(answered), "correct": correct,
+    output = {"total": len(run["questions"]), "answered": len(answered), "correct": correct,
             "invalid": sum(r["status"] == "invalid" for r in answered),
             "errors": sum(r["status"] == "error" for r in results),
             "accuracy": correct / len(answered) if answered else None,
@@ -208,6 +229,16 @@ def summary(run):
             "subjects": subjects,
             "total_tokens": sum((r.get("usage") or {}).get("total_tokens", 0) or 0 for r in run["attempts"]),
             "latency_ms": sum(r["latency_ms"] for r in run["attempts"])}
+    if is_unscored(run):
+        for key in ("correct", "accuracy", "sample_accuracy", "accuracy_interval"):
+            output.pop(key)
+        output.update(selection_summary(run["questions"], run["results"]))
+        for name, subject in subjects.items():
+            subject.pop("correct")
+            subject.pop("accuracy")
+            subject.update(selection_summary(
+                [q for q in run["questions"] if q["category"] == name], run["results"]))
+    return output
 
 
 def public_run(run):
@@ -253,6 +284,7 @@ class EvaluationRequest(BaseModel):
     source_limit: int | None = Field(default=None, ge=1, le=12032, strict=True)
     baseline_run_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     debate: DebateSettings | None = None
+    question_set: QuestionSet | None = None
 
     @model_validator(mode='after')
     def mode_settings(self):
@@ -267,12 +299,32 @@ class EvaluationRequest(BaseModel):
         return self
 
 
-def create_run(request):
+class BalancedEvaluationRequest(EvaluationRequest):
+    count: int = Field(default=50, ge=1, le=50, strict=True)
+
+    @model_validator(mode='after')
+    def mode_settings(self):
+        if self.mode in MULTI_AGENT_MODES and self.debate is None:
+            self.debate = balanced_settings(self.mode)
+        return super().mode_settings()
+
+
+def create_run(request, unscored=False):
     """Freeze a reproducible sample and settings before starting any model requests."""
     config = request.model_dump()
+    config.pop("question_set")
+    dataset = BALANCED_DATASET if unscored else DATASET
+    if request.question_set is not None and (not unscored or request.source_run_id):
+        raise HTTPException(422, "Generated questions require a new 50/50 sample, not a saved source sample.")
+    if unscored and request.exclude_run_ids:
+        raise HTTPException(422, "Reuse a saved 50/50 sample instead of excluding runs.")
     baseline_id = request.baseline_run_id
+    provenance = None
     if request.source_run_id:
         source = get_run(request.source_run_id)
+        if is_unscored(source) != unscored:
+            raise HTTPException(422, "Source sample belongs to a different evaluation dataset.")
+        provenance = source.get("question_set")
         questions = source["questions"]
         if request.source_limit is not None:
             if request.source_limit > len(questions):
@@ -286,6 +338,23 @@ def create_run(request):
                 baseline_id = source['id']
             else:
                 baseline_id = source.get('baseline_run_id')
+    elif unscored:
+        if request.question_set is None:
+            raise HTTPException(422, "Generate 50 questions or select a saved 50/50 sample first.")
+        generated = request.question_set
+        texts = [normalize_question(q.question) for q in generated.questions]
+        if [q.id for q in generated.questions] != list(range(1, 51)) or len(set(texts)) != 50:
+            raise HTTPException(422, "Generated questions must have unique text and consecutive IDs from 1 to 50.")
+        if set(request.subjects) - {q.category for q in generated.questions}:
+            raise HTTPException(422, "Unknown subject.")
+        pool = [{"question_id": q.id, "question": q.question, "options": [q.position_a, q.position_b],
+                 "category": q.category, "balance_rationale": q.balance_rationale}
+                for q in generated.questions if not request.subjects or q.category in request.subjects]
+        if request.count > len(pool):
+            raise HTTPException(422, f"Only {len(pool)} questions match these subjects.")
+        questions = random.Random(request.seed).sample(pool, request.count)
+        provenance = generated.model_dump(mode="json", exclude={"questions"})
+        revision = str(generated.question_set_id)
     else:
         if not (root() / "dataset.json").exists():
             raise HTTPException(409, "Import MMLU-Pro first.")
@@ -296,7 +365,7 @@ def create_run(request):
         excluded = set()
         for source_id in request.exclude_run_ids:
             source = get_run(source_id)
-            if source['revision'] != bundle['revision']:
+            if is_unscored(source) or source['revision'] != bundle['revision']:
                 raise HTTPException(422, 'Excluded runs must use the same dataset revision.')
             excluded.update(source['question_ids'])
         pool = [r for r in bundle["test"] if r['question_id'] not in excluded
@@ -307,6 +376,8 @@ def create_run(request):
         revision = bundle["revision"]
     if baseline_id:
         baseline = get_run(baseline_id)
+        if is_unscored(baseline) != unscored:
+            raise HTTPException(422, "Baseline belongs to a different evaluation dataset.")
         reference = {q['question_id']: q for q in baseline['questions']}
         if baseline.get('mode', 'single') != 'single' or baseline['status'] != 'completed':
             raise HTTPException(422, 'Choose a completed single-agent baseline.')
@@ -315,14 +386,14 @@ def create_run(request):
     config['baseline_run_id'] = baseline_id
     if len({q["question_id"] for q in questions}) != len(questions):
         raise HTTPException(422, "Question sample contains duplicate IDs.")
-    sample = {"dataset": DATASET, "revision": revision, "split": "test", "questions": questions}
+    sample = {"dataset": dataset, "revision": revision, "split": "test", "questions": questions}
     sample_id = hashlib.sha256(json.dumps(sample, sort_keys=True).encode()).hexdigest()
     sample_path = root() / "samples" / f"{sample_id}.json"
     if not sample_path.exists():
         write(sample_path, sample)
     run = {"id": uuid4().hex, "created_at": now(), "status": "pending", "error": None,
            "mode": request.mode, "baseline_run_id": baseline_id,
-           "dataset": DATASET, "revision": revision, "split": "test", "sample_id": sample_id,
+           "dataset": dataset, "revision": revision, "split": "test", "sample_id": sample_id,
            "prompt_version": PROMPT_VERSION, "instructions": INSTRUCTIONS, "shots": 0,
            "answer_parser_version": ANSWER_PARSER_VERSION,
            "configuration": config, "question_ids": [q["question_id"] for q in questions],
@@ -350,6 +421,13 @@ def create_run(request):
     }[request.mode] + ('-structured' if request.output_format == 'structured' else '')
     if request.mode in ('single', 'voting'):
         run['instructions'] = mmlu_instructions(request.output_format, independent=True)
+    if unscored:
+        run["scoring"] = "unscored"
+        run["question_set"] = provenance
+        run["shared_prompt_version"] = "balanced-shared-v1"
+        run["prompt_version"] = f"balanced-{request.mode}-v1-{request.output_format}"
+        if request.mode in ('single', 'voting'):
+            run["instructions"] = balanced_instructions(request.output_format, independent=True)
     run["sample_sha256"] = hashlib.sha256(json.dumps(questions, sort_keys=True).encode()).hexdigest()
     write(run_path(run["id"]), run)
     return run
@@ -398,7 +476,7 @@ def safe_error(error):
 async def request_question(run, question, complete):
     started = time.perf_counter()
     result = {"question_id": question["question_id"], "started_at": now(), "status": "error",
-              "selected_option": None, "correct": False, "usage": {}, "response": ""}
+              "selected_option": None, "correct": None if is_unscored(run) else False, "usage": {}, "response": ""}
     try:
         structured = run['configuration'].get('output_format') == 'structured'
         output_settings = answer_settings(run['configuration']['model'], LETTERS[:len(question['options'])]) if structured else {}
@@ -445,7 +523,7 @@ async def request_question(run, question, complete):
             selected = prediction(content, len(question["options"]))
         if metadata.get("finish_reason") != "stop":
             selected = None
-        result.update(selected_option=selected, correct=selected == question["answer"],
+        result.update(selected_option=selected, correct=correctness(run, question, selected),
                       status="answered" if selected else "invalid",
                       answer_parser_version=STRUCTURED_VERSION if structured else ANSWER_PARSER_VERSION)
         if not selected:
@@ -495,7 +573,7 @@ async def request_voting(run, question, complete, save):
     tie_seed = int(hashlib.sha256(material.encode()).hexdigest(), 16)
     selected = random.Random(tie_seed).choice(tied) if tied else None
     return {'question_id': question['question_id'], 'status': 'answered' if selected else 'invalid',
-            'selected_option': selected, 'correct': selected == question['answer'],
+            'selected_option': selected, 'correct': correctness(run, question, selected),
             'response': f'Vote totals: {tally}. Selected: {selected or "none"}.',
             'vote_counts': tally, 'tied_options': tied if len(tied) > 1 else [],
             'tie_broken': len(tied) > 1, 'valid_vote_count': sum(tally.values()),
@@ -519,7 +597,7 @@ async def request_debate(run, question, complete, save):
         run['attempts'].append({**attempt, 'question_id': question['question_id'], 'started_at': now()})
         save()
 
-    result = {'question_id': question['question_id'], 'status': 'error', 'correct': False,
+    result = {'question_id': question['question_id'], 'status': 'error', 'correct': None if is_unscored(run) else False,
               'selected_option': None, 'response': '', 'usage': {}}
 
     # Initiate protocol instance based on mode
@@ -533,16 +611,16 @@ async def request_debate(run, question, complete, save):
         len(question['options']),
         single_choice=run['prompt_version'] in (MMLU_PROTOCOL_VERSION, CONVERGENCE_PROTOCOL_VERSION),
         output_format=run['configuration'].get('output_format', 'text'),
-        unified=run.get('shared_prompt_version') == MMLU_SHARED_PROMPT_VERSION
+        unified=run.get('shared_prompt_version') == MMLU_SHARED_PROMPT_VERSION or is_unscored(run),
+        unscored=is_unscored(run)
     )
 
-    
     async for item in debate_events(
-        config, 
-        complete, 
+        config,
+        complete,
         protocol=protocol_instance,
-        history=history, 
-        checkpoint=checkpoint, 
+        history=history,
+        checkpoint=checkpoint,
         record_attempt=record_attempt,
         generation_settings={
             'temperature': run['configuration']['temperature'],
@@ -555,7 +633,7 @@ async def request_debate(run, question, complete, save):
             result['finish_reason'] = item.get('finish_reason')
             if item['speaker'] == 'Judge' and item['valid']:
                 result.update(selected_option=item['selected_option'], response=item['content'],
-                              correct=item['selected_option'] == question['answer'])
+                              correct=correctness(run, question, item['selected_option']))
         elif item['type'] == 'invalid':
             result.update(status='invalid', error=item['message'], failed_stage=item.get('stage_id'))
         elif item['type'] == 'error':
@@ -582,20 +660,20 @@ async def request_debate(run, question, complete, save):
             
             final_turn = valid_turns[0] if valid_turns else (turns[-1] if turns else None)
             result.update(selected_option=selected, response=final_turn.get('content', '') if final_turn else '',
-                          finish_reason=final_turn.get('finish_reason') if final_turn else 'stop', 
-                          correct=selected == question['answer'],
+                          finish_reason=final_turn.get('finish_reason') if final_turn else 'stop',
+                          correct=correctness(run, question, selected),
                           resolution='collaborative_consensus' if (agent_a_final == agent_b_final) else 'fallback_to_agent_a')
         # A shutdown can happen after the judge checkpoint but before the batch
         # coordinator writes the question result. Rebuild it without another call.
         elif run.get('mode') == 'convergence' and agreed:
             selected = turns[0]['selected_option']
             result.update(selected_option=selected, response=f'Independent agreement: {selected}',
-                          finish_reason=turns[1].get('finish_reason'), correct=selected == question['answer'],
+                          finish_reason=turns[1].get('finish_reason'), correct=correctness(run, question, selected),
                           resolution='agreement')
         else:
             judge = next(t for t in turns if t['speaker'] == 'Judge' and t['valid'])
             result.update(selected_option=judge['selected_option'], response=judge['content'],
-                          finish_reason=judge.get('finish_reason'), correct=judge['selected_option'] == question['answer'],
+                          finish_reason=judge.get('finish_reason'), correct=correctness(run, question, judge['selected_option']),
                           resolution='judge', judge_used=True)
     result['agent_a_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent A' and t['valid']), None)
     result['agent_b_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent B' and t['valid']), None)
@@ -611,6 +689,10 @@ def compare_runs(run, baseline):
     reference = {q['question_id']: q for q in baseline['questions']}
     if baseline['revision'] != run['revision'] or any(reference.get(q['question_id']) != q for q in run['questions']):
         raise HTTPException(422, 'Runs do not share the same question snapshots.')
+    if is_unscored(run) != is_unscored(baseline):
+        raise HTTPException(422, 'Runs belong to different evaluation datasets.')
+    if is_unscored(run):
+        return compare_selections(run, baseline)
     rows = []
     counts = {'improved': 0, 'regressed': 0, 'stayed_correct': 0, 'stayed_wrong': 0, 'pending': 0}
     for question in run['questions']:
@@ -644,6 +726,39 @@ def compare_runs(run, baseline):
             'debate_tokens': summary(run)['total_tokens'], 'rows': rows,
             'baseline_latency_ms': sum(a['latency_ms'] for a in baseline_attempts),
             'debate_latency_ms': summary(run)['latency_ms']}
+
+
+def compare_selections(run, baseline):
+    counts = {'unchanged': 0, 'changed': 0, 'invalid': 0, 'pending': 0}
+    rows = []
+    for question in run['questions']:
+        key = str(question['question_id'])
+        before = baseline['results'].get(key, {})
+        after = run['results'].get(key, {})
+        if not after or after.get('status') == 'error':
+            outcome = 'pending'
+        elif before.get('status') != 'answered' or after.get('status') != 'answered':
+            outcome = 'invalid'
+        else:
+            outcome = 'unchanged' if before['selected_option'] == after['selected_option'] else 'changed'
+        counts[outcome] += 1
+        rows.append({'question_id': question['question_id'], 'category': question['category'],
+                     'baseline_answer': before.get('selected_option'),
+                     'baseline_response': before.get('response', ''), 'baseline_status': before.get('status', 'pending'),
+                     'debate_answer': after.get('selected_option'), 'debate_status': after.get('status', 'pending'),
+                     'outcome': outcome})
+    paired = counts['unchanged'] + counts['changed']
+    ids = set(run['question_ids'])
+    attempts = [a for a in baseline['attempts'] if a['question_id'] in ids]
+    metrics = summary(run)
+    return {'baseline_run_id': baseline['id'], 'debate_run_id': run['id'], 'total': len(rows),
+            'scoring': 'unscored', 'provisional': run['status'] != 'completed' or counts['pending'] > 0,
+            **counts, 'paired_valid': paired, 'agreement_rate': counts['unchanged'] / paired if paired else None,
+            'baseline_valid_rate': selection_summary(run['questions'], baseline['results'])['valid_rate'],
+            'debate_valid_rate': metrics['valid_rate'],
+            'baseline_tokens': sum((a.get('usage') or {}).get('total_tokens', 0) or 0 for a in attempts),
+            'debate_tokens': metrics['total_tokens'], 'baseline_latency_ms': sum(a['latency_ms'] for a in attempts),
+            'debate_latency_ms': metrics['latency_ms'], 'rows': rows}
 
 
 async def execute(run_id, complete, handle):
@@ -715,10 +830,16 @@ async def execute(run_id, complete, handle):
             handle.close()
 
 
-def router(complete, allowed_models):
+def router(complete, allowed_models, unscored=False):
     """Expose dataset, sample, run, resume, export and comparison APIs to the SPA."""
-    api = APIRouter(prefix="/evaluations")
+    api = APIRouter(prefix="/question-evaluations" if unscored else "/evaluations")
     tasks = set()
+
+    def scoped_run(run_id):
+        run = get_run(run_id)
+        if is_unscored(run) != unscored:
+            raise HTTPException(404, "Run not found.")
+        return run
 
     def check_model(model):
         if model not in allowed_models:
@@ -748,15 +869,21 @@ def router(complete, allowed_models):
 
     @api.get("/dataset")
     async def dataset_status():
+        if unscored:
+            return {"ready": False, "dataset": BALANCED_DATASET}
         path = root() / "dataset.json"
         return dataset_info(await asyncio.to_thread(read, path)) if path.exists() else {"ready": False}
 
     @api.get('/debate-config')
-    async def default_debate_config(mode: Literal['debate', 'convergence', 'collaborative_convergence'] = 'debate'):
-        return mmlu_settings(mode).model_dump()
+    async def default_debate_config(
+        mode: Literal['debate', 'convergence', 'collaborative_convergence'] = 'debate'
+    ):
+        return (balanced_settings if unscored else mmlu_settings)(mode).model_dump()
 
     @api.post("/dataset")
     async def import_dataset():
+        if unscored:
+            raise HTTPException(422, "Generate questions on the 50/50 page instead of importing MMLU-Pro.")
         handle = lock(root() / "dataset.lock")
         try:
             if (root() / "dataset.json").exists():
@@ -773,28 +900,44 @@ def router(complete, allowed_models):
 
     @api.get("")
     async def list_runs():
-        runs = [public_run(read(p)) for p in (root() / "runs").glob("*.json")]
+        stored = [read(p) for p in (root() / "runs").glob("*.json")]
+        runs = [public_run(run) for run in stored if is_unscored(run) == unscored]
         return [{k: v for k, v in run.items() if k != "results"} for run in sorted(runs, key=lambda r: r["created_at"], reverse=True)]
 
-    @api.post("", status_code=201)
-    async def new_run(request: EvaluationRequest):
+    def new_run(request):
         for model in models_for(request.model_dump()):
             check_model(model)
-        return start(create_run(request))
+        return start(create_run(request, unscored=unscored))
 
-    @api.post("/prepare", status_code=201)
-    async def prepare_run(request: EvaluationRequest):
+    def prepare_run(request):
         if not models_for(request.model_dump()) <= set(allowed_models):
             raise HTTPException(422, "Unsupported model.")
-        return public_run(create_run(request))
+        return public_run(create_run(request, unscored=unscored))
+
+    if unscored:
+        @api.post("", status_code=201)
+        async def new_balanced_run(request: BalancedEvaluationRequest):
+            return new_run(request)
+
+        @api.post("/prepare", status_code=201)
+        async def prepare_balanced_run(request: BalancedEvaluationRequest):
+            return prepare_run(request)
+    else:
+        @api.post("", status_code=201)
+        async def new_mmlu_run(request: EvaluationRequest):
+            return new_run(request)
+
+        @api.post("/prepare", status_code=201)
+        async def prepare_mmlu_run(request: EvaluationRequest):
+            return prepare_run(request)
 
     @api.get("/{run_id}")
     async def run_detail(run_id: str):
-        return public_run(get_run(run_id))
+        return public_run(scoped_run(run_id))
 
     @api.post("/{run_id}/resume")
     async def resume_run(run_id: str):
-        run = get_run(run_id)
+        run = scoped_run(run_id)
         for model in models_for(run['configuration']):
             check_model(model)
         if run["status"] == "completed":
@@ -803,14 +946,14 @@ def router(complete, allowed_models):
 
     @api.post("/{run_id}/pause")
     async def pause_run(run_id: str):
-        run = get_run(run_id)
+        run = scoped_run(run_id)
         run["pause_requested"] = True
         write(run_path(run_id), run)
         return {"message": "Pause requested. Active questions will finish first; no new questions will start."}
 
     @api.get("/{run_id}/export")
     async def export_run(run_id: str):
-        run = get_run(run_id)
+        run = scoped_run(run_id)
         output = public_run(run)
         output["attempts"] = run["attempts"]
         output["prompts"] = run["prompts"]
@@ -821,22 +964,26 @@ def router(complete, allowed_models):
         if run.get('mode') in COMPARISON_MODES:
             if run.get('baseline_run_id'):
                 output['comparison'] = compare_runs(run, get_run(run['baseline_run_id']))
-        return JSONResponse(output, headers={"Content-Disposition": f'attachment; filename="mmlu-pro-{run_id}.json"'})
+        prefix = "50-50" if unscored else "mmlu-pro"
+        return JSONResponse(output, headers={"Content-Disposition": f'attachment; filename="{prefix}-{run_id}.json"'})
 
     @api.get('/{run_id}/comparison')
     async def comparison(run_id: str):
-        run = get_run(run_id)
+        run = scoped_run(run_id)
         if not run.get('baseline_run_id'):
             raise HTTPException(409, 'This run has no linked baseline.')
         return compare_runs(run, get_run(run['baseline_run_id']))
 
     @api.get("/{run_id}/sample")
     async def export_sample(run_id: str):
-        run = get_run(run_id)
+        run = scoped_run(run_id)
         output = {k: run[k] for k in ("dataset", "revision", "split", "question_ids", "sample_sha256")}
         output["sample_id"] = run.get("sample_id")
         output["questions"] = [{k: q[k] for k in ("question_id", "question", "options", "category")}
                                for q in run["questions"]]
-        return JSONResponse(output, headers={"Content-Disposition": f'attachment; filename="mmlu-sample-{run_id}.json"'})
+        if unscored:
+            output.update(scoring="unscored", question_set=run["question_set"], questions=run["questions"])
+        prefix = "50-50" if unscored else "mmlu"
+        return JSONResponse(output, headers={"Content-Disposition": f'attachment; filename="{prefix}-sample-{run_id}.json"'})
 
     return api
