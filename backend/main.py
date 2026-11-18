@@ -10,6 +10,10 @@ Last Modified By: Thane Thompson
 AI Use Citation:
 Assistance Tool:  Github Copilot Fusion
 Scope of Help:  line 294, add for 50-50 Question Test evaluation
+AI Use Citation:
+Assistance Tool:  Claude Code
+Scope of Help:  Collaboration Room fix: route to CollaborationRoomProtocol and report stream failures as error events.
+Transcript:  docs/genai_prompts/ne-collaborationroom-bugfixes.md
 """
 
 import asyncio
@@ -39,7 +43,7 @@ from debate_engine import (
     AGENT_A_PROMPT,
     AGENT_B_PROMPT,
     JUDGE_PROMPT,
-    CollaborativeConvergenceProtocol,
+    CollaborationRoomProtocol,
     DebateSettings,
     FreeFormProtocol,
     debate_events,
@@ -266,21 +270,26 @@ async def complete(model, instructions, transcript, include_metadata=False, **se
 
 
 async def stream_debate(request: DebateRequest):
-    # Dynamically route to CollaborativeConvergenceProtocol if convergence mode is selected
+    # The collaboration room reuses the debate engine; the MMLU convergence protocol needs multiple-choice inputs.
     if request.mode == "collaborative_convergence":
-        protocol = CollaborativeConvergenceProtocol()
+        protocol = CollaborationRoomProtocol()
     elif request.mode == "convergence":
         protocol = None
     else:
         protocol = FreeFormProtocol()
     # Persistence wraps the same engine used by MMLU; private prompts never reach clients.
-    async for item in debate_events(
-        request, complete, protocol=protocol, capture_request=True
-    ):
-        if item["type"] == "message":
-            item["request"] = {"system": item.pop("instructions")}
-            item.pop("user_prompt", None)
-        yield event(item.pop("type"), **item)
+    try:
+        async for item in debate_events(
+            request, complete, protocol=protocol, capture_request=True
+        ):
+            if item["type"] == "message":
+                item["request"] = {"system": item.pop("instructions")}
+                item.pop("user_prompt", None)
+            yield event(item.pop("type"), **item)
+    except Exception as error:
+        # Headers are already sent, so surface failures as an event instead of a dropped stream.
+        logger.exception("Debate stream failed")
+        yield event("error", message=f"{type(error).__name__}: {error}")
 
 
 def provider_for(model):
