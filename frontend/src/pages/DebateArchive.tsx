@@ -1,3 +1,10 @@
+/**
+ * Generative AI Code Citation
+ * This code was generated with the help of Claude Code.
+ * This transcript (available in docs/genai_prompts/ne-collaborationroom-saving.md)
+ * documents the GenAI interaction that led to my code.
+ */
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import content from '../content.json';
@@ -7,6 +14,12 @@ import { apiUrl } from '../useDebate';
 
 const PAGE_SIZE = 20;
 
+// Tabs filter by debate_run.format; add a format here (and in content.json) to get a new tab.
+const TAB_FORMATS = ['debate_room', 'collaboration_room'];
+// Unknown formats fall back to their raw name, so a new format is still labeled before anyone adds a translation.
+const formatLabel = (format: string, t: typeof content.debateArchive) =>
+  (t.formats as Record<string, string>)[format] ?? format;
+
 type Participant = { label: string; model: string | null; provider: string | null; assigned_side: string | null };
 type DebateListItem = {
   run_id: number;
@@ -15,6 +28,7 @@ type DebateListItem = {
   started_at: string | null;
   round_count: number;
   source: 'app' | 'research';
+  format: string;
   participants: Participant[];
   winner: string | null;
 };
@@ -83,6 +97,10 @@ function Participant({ p, winner, t, prompt, order }: { p: Participant; winner: 
   );
 }
 
+const isCollab = (d: { format: string }) => d.format === 'collaboration_room';
+// Collaboration agents work together, so the debate-only For/Against label would be wrong.
+const noSide = (d: { format: string }, p: Participant): Participant => (isCollab(d) ? { ...p, assigned_side: null } : p);
+
 function outcome(d: DebateListItem, t: typeof content.debateArchive) {
   if (d.winner) return `${d.winner} ${t.won}`;
   return d.status === 'completed' ? t.tie : t.noVerdict;
@@ -94,16 +112,17 @@ function DebateArchive() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [hasMore, setHasMore] = useState(false);
+  const [format, setFormat] = useState('');
   const abortRef = useRef<AbortController | null>(null);
 
-  const load = useCallback(async (offset: number) => {
+  const load = useCallback(async (offset: number, format: string) => {
     abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
     setError(false);
     try {
-      const res = await fetch(`${apiUrl}/debates?limit=${PAGE_SIZE}&offset=${offset}`, { signal: controller.signal });
+      const res = await fetch(`${apiUrl}/debates?limit=${PAGE_SIZE}&offset=${offset}${format ? `&format=${format}` : ''}`, { signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const page: DebateListItem[] = await res.json();
       setItems(prev => (offset === 0 ? page : [...prev, ...page]));
@@ -117,9 +136,12 @@ function DebateArchive() {
   }, []);
 
   useEffect(() => {
-    load(0);
+    // Drop the previous tab's rows so a failed first request can't be retried at a stale offset.
+    setItems([]);
+    setHasMore(false);
+    load(0, format); // refetch from the first page whenever the tab changes
     return () => abortRef.current?.abort();
-  }, [load]);
+  }, [load, format]);
 
   return (
     <div className="app-page debate-archive">
@@ -130,6 +152,15 @@ function DebateArchive() {
       <section className="page-section" aria-labelledby="archive-section-title">
         <h2 id="archive-section-title">{t.sectionTitle}</h2>
 
+        <div className="archive-tabs" role="tablist">
+          {['', ...TAB_FORMATS].map(f => (
+            <button key={f} type="button" role="tab" aria-selected={format === f}
+              className={`page-button${format === f ? '' : ' page-button-secondary'}`} onClick={() => setFormat(f)}>
+              {f ? formatLabel(f, t) : t.all}
+            </button>
+          ))}
+        </div>
+
         {items.length > 0 && (
           <ul className="archive-list" role="list" aria-labelledby="archive-section-title">
             {items.map(d => (
@@ -137,7 +168,7 @@ function DebateArchive() {
                 <Link className="archive-row" to={`/debate-archive/${d.run_id}`}>
                   <div className="archive-top">
                     <div className="archive-question">{d.question_text}</div>
-                    <span className="page-badge">{d.source === 'app' ? t.app : t.research}</span>
+                    <span className={`page-badge archive-format archive-format-${d.format}`}>{formatLabel(d.format, t)}</span>
                     {(d.status === 'running' || d.status === 'failed') && (
                       <span className="page-badge">{d.status === 'running' ? t.running : t.failed}</span>
                     )}
@@ -145,12 +176,12 @@ function DebateArchive() {
                   {d.participants.length > 0 && (
                     <div className="archive-participants">
                       {d.participants.map((p, i) => (
-                        <Participant key={i} p={p} winner={d.winner !== null && p.label === d.winner} t={t} />
+                        <Participant key={i} p={noSide(d, p)} winner={d.winner !== null && p.label === d.winner} t={t} />
                       ))}
                     </div>
                   )}
                   <div className="archive-meta">
-                    <span>{outcome(d, t)}</span>
+                    {!isCollab(d) && <span>{outcome(d, t)}</span>}  {/* no winner or tie in a collaboration */}
                     <span>{d.round_count} {d.round_count === 1 ? t.round : t.rounds}</span>
                     {d.started_at && (
                       <time dateTime={d.started_at}>
@@ -169,11 +200,11 @@ function DebateArchive() {
         {error && (
           <div>
             <p className="error" role="alert">{t.error}</p>
-            <button type="button" className="page-button" onClick={() => load(items.length)}>{t.retry}</button>
+            <button type="button" className="page-button" onClick={() => load(items.length, format)}>{t.retry}</button>
           </div>
         )}
         {!loading && !error && hasMore && (
-          <button type="button" className="page-button archive-more" onClick={() => load(items.length)}>{t.loadMore}</button>
+          <button type="button" className="page-button archive-more" onClick={() => load(items.length, format)}>{t.loadMore}</button>
         )}
       </section>
     </div>
@@ -217,6 +248,8 @@ function StatTile({ label, value, sub }: { label: string; value: string; sub?: s
 
 function DetailBody({ d, t }: { d: DebateDetail; t: typeof content.debateArchive }) {
   const j = d.judgment;
+  const collab = isCollab(d);
+  const judgeLabel = collab ? t.summary : t.judge; // a collaboration is summarized, not judged
   const promptFor = (label: string) => d.messages.find(m => m.speaker === label && m.system_prompt)?.system_prompt ?? null;
   const all = totals(d.messages);
   const rounds: Message[][] = [];
@@ -234,11 +267,11 @@ function DetailBody({ d, t }: { d: DebateDetail; t: typeof content.debateArchive
       {(d.participants.length > 0 || j) && (
         <div className="archive-participants">
           {d.participants.map((p, i) => (
-            <Participant key={i} p={p} winner={!!j?.winner && p.label === j.winner} t={t} prompt={promptFor(p.label)} order={i === 0 ? t.spokeFirst : i === 1 ? t.spokeSecond : undefined} />
+            <Participant key={i} p={noSide(d, p)} winner={!!j?.winner && p.label === j.winner} t={t} prompt={promptFor(p.label)} order={i === 0 ? t.spokeFirst : i === 1 ? t.spokeSecond : undefined} />
           ))}
           {j && (
             <div className="archive-judge">
-              <div className="archive-label">{t.judge}</div>
+              <div className="archive-label">{judgeLabel}</div>
               <div className="archive-model">
                 {j.judge_model && <ProviderLogo modelId={j.judge_model} size={14} />}
                 {j.judge_model ? getModelLabel(j.judge_model) : '—'}
@@ -301,7 +334,7 @@ function DetailBody({ d, t }: { d: DebateDetail; t: typeof content.debateArchive
       <article className={`verdict archive-verdict${verdictTone}`}>
         {j && (
           <div className="archive-verdict-judge">
-            <span className="archive-label">{t.judge}</span>
+            <span className="archive-label">{judgeLabel}</span>
             {j.judge_model && (
               <div className="page-badge">
                 <ProviderLogo modelId={j.judge_model} size={15} />
@@ -310,13 +343,15 @@ function DetailBody({ d, t }: { d: DebateDetail; t: typeof content.debateArchive
             )}
           </div>
         )}
-        <div className="archive-verdict-head">
-          <h2>{verdictTitle}</h2>
-        </div>
+        {!collab && ( // the Summary label above already titles this block
+          <div className="archive-verdict-head">
+            <h2>{verdictTitle}</h2>
+          </div>
+        )}
         <div className="archive-verdict-body">
           {j?.reasoning ? (
             <>
-              <p className="page-muted">{t.reasoningIntro}</p>
+              <p className="page-muted">{collab ? t.summaryIntro : t.reasoningIntro}</p>
               <p className="contribution">{j.reasoning}</p>
             </>
           ) : (
@@ -363,7 +398,7 @@ export function DebateArchiveDetail() {
         <Link to="/debate-archive">‹ {t.back}</Link>
         {d && (
           <div className="archive-detail-badges">
-            <span className="page-badge">{d.source === 'app' ? t.app : t.research}</span>
+            <span className={`page-badge archive-format archive-format-${d.format}`}>{formatLabel(d.format, t)}</span>
             {(d.status === 'running' || d.status === 'failed') && (
               <span className="page-badge">{d.status === 'running' ? t.running : t.failed}</span>
             )}

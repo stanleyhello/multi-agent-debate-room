@@ -1,11 +1,20 @@
+/**
+ * Generative AI Code Citation
+ * This code was generated with the help of Claude Code.
+ * This transcript (available in docs/genai_prompts/ne-collaborationroom-bugfixes.md)
+ * documents the GenAI interaction that led to my code.
+ */
+
 /** Controlled debate settings shared with the MMLU evaluation page.
  * The caller owns state and model choices; showWordLimit=false keeps MMLU modes
  * on the same token-only output budget as single-agent evaluation.
  */
 import React from 'react';
-import { FormControl, InputLabel, Select, TextField, MenuItem } from '@mui/material';
+import { FormControl, InputLabel, Select, TextField, MenuItem, Tooltip, IconButton, InputAdornment } from '@mui/material';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 
-export default function DebateControls({ value, onChange, models: AVAILABLE_MODELS, disabled: running, idPrefix = "debate", showWordLimit = true }) {
+// The label and hint props are opt-in so the Evaluation page renders exactly as before.
+export default function DebateControls({ value, onChange, models: AVAILABLE_MODELS, disabled: running, idPrefix = "debate", showWordLimit = true, roundsLabel = "Rounds", roundsHint = null, judgeLabel = "Judge", judgeDescription = "impartial judge" }) {
   const rounds = value.rounds;
   const argumentWordLimit = value.argument_word_limit;
   const firstSpeaker = value.first_speaker;
@@ -28,14 +37,25 @@ export default function DebateControls({ value, onChange, models: AVAILABLE_MODE
       <div className="controls" style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', alignItems: 'center', marginTop: '1rem' }}>
         <TextField
           id={`${idPrefix}-rounds`}
-          label="Rounds"
+          label={roundsLabel}
           type="number"
           size="small"
-          slotProps={{ htmlInput: { min: 1, max: 20, step: 1 } }}
           value={rounds}
           onChange={e => setRounds(e.target.value)}
           disabled={running}
-          sx={{ width: 120 }}
+          sx={{ width: roundsHint ? 240 : 120 }} // wider so a longer label is not truncated
+          slotProps={{
+            htmlInput: { min: 1, max: 20, step: 1 },
+            input: roundsHint ? { endAdornment: (
+              <InputAdornment position="end">
+                <Tooltip title={roundsHint} arrow>
+                  <IconButton size="small" edge="end" aria-label="About rounds" sx={{ p: 0.25 }}>
+                    <InfoOutlinedIcon fontSize="small" />
+                  </IconButton>
+                </Tooltip>
+              </InputAdornment>
+            ) } : undefined,
+          }}
         />
 
         {showWordLimit && <TextField
@@ -93,12 +113,12 @@ export default function DebateControls({ value, onChange, models: AVAILABLE_MODE
         </FormControl>
 
         <FormControl size="small" disabled={running} sx={{ minWidth: 180, flex: 1 }}>
-          <InputLabel id={`${idPrefix}-judge-model-label`}>Judge Model</InputLabel>
+          <InputLabel id={`${idPrefix}-judge-model-label`}>{judgeLabel} Model</InputLabel>
           <Select
             labelId={`${idPrefix}-judge-model-label`}
             id={`${idPrefix}-judgeModel`}
             value={judgeModel}
-            label="Judge Model"
+            label={`${judgeLabel} Model`}
             onChange={e => setJudgeModel(e.target.value)}
           >
             {AVAILABLE_MODELS.map(m => <MenuItem key={m.id} value={m.id}>{m.label}</MenuItem>)}
@@ -116,9 +136,9 @@ export default function DebateControls({ value, onChange, models: AVAILABLE_MODE
           <textarea id={`${idPrefix}-customPromptB`} value={customAgentBPrompt} onChange={e => setCustomAgentBPrompt(e.target.value)}
             placeholder="Defaults to opposing advocate prompt..." rows={6} disabled={running} />
         </label>
-        <label htmlFor={`${idPrefix}-customPromptJudge`}>Judge Prompt
+        <label htmlFor={`${idPrefix}-customPromptJudge`}>{judgeLabel} Prompt
           <textarea id={`${idPrefix}-customPromptJudge`} value={customJudgePrompt} onChange={e => setCustomAgentJudgePrompt(e.target.value)}
-            placeholder="Defaults to impartial judge prompt..." rows={6} disabled={running} />
+            placeholder={`Defaults to ${judgeDescription} prompt...`} rows={6} disabled={running} />
         </label>
       </div>
       </details>
