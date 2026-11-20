@@ -27,14 +27,36 @@ function Navigation() {
         <Navbar.Toggle aria-controls="basic-navbar-nav" />
         <Navbar.Collapse id="basic-navbar-nav">
           <Nav className="ms-auto align-items-lg-center">
-            <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.home}</Nav.Link>
+            {/* Rooms  */}
+            <div
+              role="group"
+              aria-labelledby="nav-rooms-label"
+              className="position-relative d-flex flex-column flex-lg-row border border-secondary rounded px-1 pt-1 mt-2 mb-1 my-lg-0 me-lg-2"
+            >
+              <small id="nav-rooms-label" className="position-absolute top-0 start-0 translate-middle-y ms-2 px-1 bg-dark text-white-50">
+                Rooms
+              </small>
+              <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.home}</Nav.Link>
+              <Nav.Link as={Link} to="/collaboration-room">Collaboration</Nav.Link>
+              <Nav.Link as={Link} to="/debate-archive">{content.nav.debateArchive}</Nav.Link>
+            </div>
             {/* <Nav.Link as={Link} to="/debate-room">{content.nav.debateRoom}</Nav.Link> */}
             {/* <Nav.Link as={Link} to="/enhanced-debate/configuration">{content.nav.enhancedDebate}</Nav.Link> */}
-            <Nav.Link as={Link} to="/mmlu-evaluation">MMLU Test</Nav.Link>
-            <Nav.Link as={Link} to="/50-50">{content.nav['50-50']}</Nav.Link>
-            <Nav.Link as={Link} to="/forecasting-evaluation">Forecasting</Nav.Link>
-            <Nav.Link as={Link} to="/collaboration-room">Collaboration Room</Nav.Link>
-            <Nav.Link as={Link} to="/debate-archive">{content.nav.debateArchive}</Nav.Link>
+            {/* Tests  */}
+            <div
+              role="group"
+              aria-labelledby="nav-tests-label"
+              className="position-relative d-flex flex-column flex-lg-row border border-secondary rounded px-1 pt-1 mt-2 mb-1 my-lg-0 me-lg-2"
+            >
+              <small id="nav-tests-label" className="position-absolute top-0 start-0 translate-middle-y ms-2 px-1 bg-dark text-white-50">
+                Tests
+              </small>
+              <Nav.Link as={Link} to="/mmlu-evaluation">MMLU</Nav.Link>
+              <Nav.Link as={Link} to="/50-50">{content.nav['50-50']}</Nav.Link>
+              <Nav.Link as={Link} to="/forecasting-evaluation">Forecasting</Nav.Link>
+            </div>
+
+            
             <Nav.Link as={Link} to="/findings">{content.nav.findings}</Nav.Link>
             {/* <Nav.Link as={Link} to="/faq">{content.nav.faq}</Nav.Link> */}
             {/* <Nav.Link as={Link} to="/contact">{content.nav.contact}</Nav.Link>
