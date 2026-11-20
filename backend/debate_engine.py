@@ -234,6 +234,12 @@ def turn_schedule(request):
 
 
 def model_for(request, speaker):
+    agent_models = getattr(request, "agent_models", None)
+    if isinstance(agent_models, (list, tuple)) and len(agent_models) == 2:
+        if speaker == "Agent A" and agent_models[0]:
+            return agent_models[0]
+        if speaker == "Agent B" and agent_models[1]:
+            return agent_models[1]
     return {
         "Agent A": request.agent_a_model,
         "Agent B": request.agent_b_model,
@@ -777,20 +783,31 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
     """Open-ended collaborative convergence protocol using explicit agreement signals instead of option letters."""
 
     def __init__(self, agent_models=None):
-        self.agent_models = agent_models or [
-            "openrouter/qwen/qwen3.7-flash",
-            "openrouter/qwen/qwen3.7-flash",
-        ]
-        self.agent_count = len(self.agent_models)
+    if agent_models is not None and len(agent_models) != 2:
+        raise ValueError("CollaborativeFreeFormProtocol supports exactly 2 agents.")
+    self.agent_models = list(agent_models) if agent_models is not None else None
+    self.agent_count = 2
 
     def schedule(self, request):
-        self.max_rounds = request.rounds
-        agent_labels = [f"Agent {chr(65 + i)}" for i in range(self.agent_count)]
-        # Respect first_speaker if 2 agents are used
-        if self.agent_count == 2 and request.first_speaker == "Agent B":
+        # Schedule enough rounds so agents continue discussing until consensus is reached.
+        max_discussion_rounds = max(request.rounds, 20)
+        agent_labels = ["Agent A", "Agent B"]
+        if request.first_speaker == "Agent B":
             agent_labels.reverse()
         return [
-            (r, label) for r in range(1, request.rounds + 1) for label in agent_labels
+            (r, label)
+            for r in range(1, max_discussion_rounds + 1)
+            for label in agent_labels
+        ]def schedule(self, request):
+        # Schedule enough rounds so agents continue discussing until consensus is reached.
+        max_discussion_rounds = max(request.rounds, 20)
+        agent_labels = ["Agent A", "Agent B"]
+        if request.first_speaker == "Agent B":
+            agent_labels.reverse()
+        return [
+            (r, label)
+            for r in range(1, max_discussion_rounds + 1)
+            for label in agent_labels
         ]
 
     def instructions(self, request, round_number, speaker, history):
@@ -864,31 +881,22 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
             return None
 
         latest_round = completed_rounds[-1]
-
-        # Never allow consensus on Round 1 so both agents actually respond to each other first
-        if latest_round < 2:
-            if hasattr(self, "max_rounds") and latest_round >= self.max_rounds:
-                return {"type": "done", "resolution": "completed", "consensus": False}
-            return None
-
         round_turns = [
             t for t in history if t.get("round") == latest_round and t.get("valid")
         ]
 
-        if len(round_turns) == self.agent_count:
+        # Both agents MUST respond in the round before evaluating consensus.
+        if len(round_turns) < 2:
+            return None
+
+        # Never terminate on Round 1; require at least Round 2+ so agents respond to each other.
+        if latest_round >= 2:
             statuses = [t.get("selected_option") for t in round_turns]
             if all(s == "YES" for s in statuses):
                 return {
                     "type": "done",
                     "resolution": "collaborative_consensus",
                     "consensus": True,
-                }
-
-            if hasattr(self, "max_rounds") and latest_round >= self.max_rounds:
-                return {
-                    "type": "done",
-                    "resolution": "no_consensus",
-                    "consensus": False,
                 }
 
         return None
