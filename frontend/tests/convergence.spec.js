@@ -49,7 +49,7 @@ test('Convergence selects independently and displays agreement versus judged pat
     throw new Error(`Unexpected ${path}`);
   });
   await page.goto('/');
-  await page.getByRole('link', { name: 'MMLU Test', exact: true }).click();
+  await page.getByRole('link', { name: 'MMLU', exact: true }).click();
   const region = page.getByRole('region', { name: 'MMLU evaluation', exact: true });
   await region.getByLabel('Evaluation format').selectOption('debate');
   await expect(region.getByLabel('Agent B Prompt')).toHaveValue('Choose an alternative.');

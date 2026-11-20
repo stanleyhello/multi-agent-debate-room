@@ -50,7 +50,7 @@ test('Components navigation, request, loading, 50 rows, expansion and regenerati
   });
   await page.goto('/');
   await expect(page).toHaveURL(/\/enhanced-debate\/configuration$/);
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: '50/50 Test', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: '50/50', exact: true }).click();
   await expect(page).toHaveURL(/\/50-50$/);
   await expect(page.getByRole('heading', { name: '50/50 Debate Question Generator' })).toBeVisible();
   await expect(page.getByText(/not empirically validated/)).toBeVisible();

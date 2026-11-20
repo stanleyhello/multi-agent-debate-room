@@ -76,9 +76,9 @@ test('configuration starts one request and local analysis preserves all settings
   await page.goto('/');
   const navigation = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(navigation.getByRole('link', { name: 'Services', exact: true })).toHaveCount(0);
-  await expect(navigation.getByRole('link', { name: 'Debate Room', exact: true })).toBeVisible();
+  await expect(navigation.getByRole('link', { name: 'Debate', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Enhanced Debate Room', exact: true })).toHaveCount(0);
-  await navigation.getByRole('link', { name: 'Debate Room', exact: true }).click();
+  await navigation.getByRole('link', { name: 'Debate', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Debate Configuration', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start Debate', exact: true })).toBeDisabled();
   await page.getByLabel('Word Limit').fill('500');
@@ -225,9 +225,9 @@ test('leaving the workflow cancels its stream and returning starts with a blank 
   await installStream(page);
   await startDefaultDebate(page);
   await sendEvents(page, [completedMessages[0]]);
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: '50/50 Test', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: '50/50', exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.enhancedAborted)).toBe(true);
-  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate Room', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Debate', exact: true }).click();
   await expect(page.getByLabel('Question or proposition')).toBeEmpty();
   await expect(page.getByRole('button', { name: 'Start Debate', exact: true })).toBeDisabled();
   await expect(page.getByText('Against.\nSecond point.', { exact: true })).toHaveCount(0);

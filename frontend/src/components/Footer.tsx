@@ -30,10 +30,11 @@ function Footer() {
             <p>Testing Arguing AI systems.</p>
           </Col>
           <Col md={4}>
-            <h5>Quick Links</h5>
+            <h5>Rooms</h5>
             <ul className="list-unstyled">
               <li><Link to="/" className="text-light">{content.nav.home}</Link></li>
-              <li><Link to="/debate-room" className="text-light">{content.nav.debateRoom}</Link></li>
+              <li><Link to="/collaboration-room" className="text-light">Collaboration</Link></li>
+              {/* <li><Link to="/debate-room" className="text-light">{content.nav.debateRoom}</Link></li> */}
               {/* <li><Link to="/about" className="text-light">{content.nav.about}</Link></li> */}
               {/* <li><Link to="/enhanced-debate/configuration" className="text-light">{content.nav.enhancedDebate}</Link></li> */}
               {/* <li><Link to="/contact" className="text-light">{content.nav.contact}</Link></li> */}
