@@ -798,16 +798,6 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
             (r, label)
             for r in range(1, max_discussion_rounds + 1)
             for label in agent_labels
-        ]def schedule(self, request):
-        # Schedule enough rounds so agents continue discussing until consensus is reached.
-        max_discussion_rounds = max(request.rounds, 20)
-        agent_labels = ["Agent A", "Agent B"]
-        if request.first_speaker == "Agent B":
-            agent_labels.reverse()
-        return [
-            (r, label)
-            for r in range(1, max_discussion_rounds + 1)
-            for label in agent_labels
         ]
 
     def instructions(self, request, round_number, speaker, history):
