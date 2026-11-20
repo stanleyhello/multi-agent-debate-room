@@ -37,7 +37,7 @@ export default function DebateAnalysis() {
   const totalTokens = reported.reduce((total, tokens) => total + tokens, 0);
   const configuration = debate.configuration;
   const judgeContent = debate.messages.find(message => message.speaker === 'Judge')?.content ?? '';
-  const verdictMatch = /^\W*verdict\W*(agent\s*a|agent\s*b|tie)\b/i.exec(judgeContent);
+  const verdictMatch = /^[^\p{L}\p{N}_]*verdict[^\p{L}\p{N}_]*(agent\s*a|agent\s*b|tie)(?![\p{L}\p{N}_])/iu.exec(judgeContent);
   const verdictWord = verdictMatch?.[1].toLowerCase();
   const winner = !verdictWord || verdictWord === 'tie'
     ? undefined
