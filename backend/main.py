@@ -386,7 +386,7 @@ async def run_debate(request: DebateRequest):
         for i, label in enumerate(order, start=1)
     ]
     # The mode is the only thing that distinguishes the two rooms; both save through this same path.
-    run_format = "collaboration_room" if request.mode == "collaborative_convergence" else "debate_room"
+    run_format = "collaboration_room" if request.mode == "collaborative_open" else "debate_room"
     run = await debates.start_run(pool, request.question, request.rounds, participants, run_format)
     run_id = run["run_id"] if run else None
     persistence_ok = run is not None
