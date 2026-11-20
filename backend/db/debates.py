@@ -3,7 +3,9 @@
 # This code was generated with the help of Claude Code.  
 # These transcripts (availabile in docs/genai_prompts/task_101_claude_prompts.md and
 # docs/genai_prompts/task_102_103_claude_prompts.md documents the GenAI interaction that led to my code.
-# 
+# Claude Code was also used to add the run format (debate_room / collaboration_room) to saving and the archive list;
+# that transcript is in docs/genai_prompts/ne-collaborationroom-saving.md.
+#
 
 """SQL for persisting debate runs. Persistence is best-effort: if saving to the DB fails it is logged, but not raised."""
 import asyncio
@@ -29,11 +31,12 @@ async def insert_agent(conn, name, provider, model, role="debater"):
     )
 
 
-async def insert_debate_run(conn, question_id, round_count):
+async def insert_debate_run(conn, question_id, round_count, run_format="debate_room"):
+    # format is a column (not metadata) so the archive can filter and index on it; the default keeps old callers unchanged.
     return await conn.fetchval(
-        "INSERT INTO debate_run (question_id, status, started_at, round_count, metadata) "
-        "VALUES ($1, 'running', now(), $2, $3) RETURNING run_id",
-        question_id, round_count, {"source": "app"},
+        "INSERT INTO debate_run (question_id, status, started_at, round_count, metadata, format) "
+        "VALUES ($1, 'running', now(), $2, $3, $4) RETURNING run_id",
+        question_id, round_count, {"source": "app"}, run_format,
     )
 
 
@@ -67,7 +70,7 @@ async def insert_judgment(conn, run_id, judge_agent_id, judge_model, judge_promp
     )
 
 
-async def start_run(pool, question, rounds, participants):
+async def start_run(pool, question, rounds, participants, run_format="debate_room"):
     """Insert question, agents, run and run_agents in one transaction.
 
     participants: list of dicts with label, provider, model, side, speaking_order.
@@ -85,7 +88,7 @@ async def start_run(pool, question, rounds, participants):
                             p["label"]: await insert_agent(conn, p["label"], p["provider"], p["model"])
                             for p in participants
                         }
-                        run_id = await insert_debate_run(conn, question_id, rounds)
+                        run_id = await insert_debate_run(conn, question_id, rounds, run_format)
                         run_agents = {}
                         for p in participants:
                             run_agents[p["label"]] = await insert_run_agent(
@@ -177,7 +180,7 @@ async def save_judgment(pool, run, item, winner_label, judge_prompt, position_or
 
 RUN_COLUMNS = (
     "r.run_id, q.question_text, r.status, r.started_at, r.completed_at, r.round_count, "
-    "CASE WHEN r.metadata->>'source' = 'app' THEN 'app' ELSE 'research' END AS source"
+    "CASE WHEN r.metadata->>'source' = 'app' THEN 'app' ELSE 'research' END AS source, r.format"  # source kept for older clients
 )
 LATEST_JUDGMENT = (  # most recent judgment per run (there is no UNIQUE on judgment.run_id)
     "LEFT JOIN LATERAL (SELECT * FROM judgment WHERE run_id = r.run_id "
@@ -200,13 +203,14 @@ async def fetch_participants(conn, run_ids):
     return grouped
 
 
-async def list_runs(conn, limit, offset):
-    """One page of runs, newest first. winner is the latest judgment's winner label (None if none/tie)."""
+async def list_runs(conn, limit, offset, run_format=None):
+    """One page of runs, newest first, optionally only one format. winner is the latest judgment's winner label (None if none/tie)."""
     runs = await conn.fetch(
         f"SELECT {RUN_COLUMNS}, w.participant_label AS winner "
         f"FROM debate_run r JOIN question q ON q.question_id = r.question_id {LATEST_JUDGMENT} "
+        "WHERE ($3::text IS NULL OR r.format = $3) "  # one query serves both the filtered and unfiltered archive
         "ORDER BY r.started_at DESC NULLS LAST, r.run_id DESC LIMIT $1 OFFSET $2",
-        limit, offset,
+        limit, offset, run_format,
     )
     participants = await fetch_participants(conn, [r["run_id"] for r in runs]) if runs else {}
     return [{**r, "participants": participants[r["run_id"]]} for r in runs]

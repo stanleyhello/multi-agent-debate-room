@@ -1,8 +1,16 @@
+/**
+ * Generative AI Code Citation
+ * This code was generated with the help of Claude Code.
+ * This transcript (available in docs/genai_prompts/ne-collaborationroom-bugfixes.md)
+ * documents the GenAI interaction that led to my code.
+ */
+
 import React from 'react';
 import ProviderLogo from '../ProviderLogo';
 import { countWords, DebateMessage, getModelLabel } from '../debate';
 
-export default function DebateTranscript({ messages, showMetrics = false }: { messages: DebateMessage[]; showMetrics?: boolean }) {
+// judgeTitle lets pages without a verdict (the collaboration room) relabel the final judge card.
+export default function DebateTranscript({ messages, showMetrics = false, judgeTitle = 'Judge’s Verdict' }: { messages: DebateMessage[]; showMetrics?: boolean; judgeTitle?: string }) {
   return (
     <section aria-label="Debate transcript" className="transcript">
       {messages.map((message, index) => {
@@ -10,7 +18,7 @@ export default function DebateTranscript({ messages, showMetrics = false }: { me
         return (
           <article key={index} className={isJudge ? 'verdict' : ''}>
             <div className="page-card-heading">
-              <h2>{isJudge ? 'Judge’s Verdict' : `Round ${message.round} · ${message.speaker}`}</h2>
+              <h2>{isJudge ? judgeTitle : `Round ${message.round} · ${message.speaker}`}</h2>
               <div className="page-badge">
                 <ProviderLogo modelId={message.model} size={15} />
                 <span>{getModelLabel(message.model)}</span>
