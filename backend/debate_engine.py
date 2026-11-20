@@ -783,10 +783,10 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
     """Open-ended collaborative convergence protocol using explicit agreement signals instead of option letters."""
 
     def __init__(self, agent_models=None):
-    if agent_models is not None and len(agent_models) != 2:
-        raise ValueError("CollaborativeFreeFormProtocol supports exactly 2 agents.")
-    self.agent_models = list(agent_models) if agent_models is not None else None
-    self.agent_count = 2
+        if agent_models is not None and len(agent_models) != 2:
+            raise ValueError("CollaborativeFreeFormProtocol supports exactly 2 agents.")
+        self.agent_models = list(agent_models) if agent_models is not None else None
+        self.agent_count = 2
 
     def schedule(self, request):
         # Schedule enough rounds so agents continue discussing until consensus is reached.
