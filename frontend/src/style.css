@@ -3,6 +3,7 @@ Generative AI Code Citation
 This code was generated with the help of Claude Code.  
 The transcript (availabile in ddocs/genai_prompts/task_109_claude_prompts.md, 
 documents the GenAI interaction that led to my code.
+Claude Code was also used for the archive format pill colors and tabs (transcript: docs/genai_prompts/ne-collaborationroom-saving.md).
 */
 :root,
 [data-bs-theme="light"] {
@@ -258,6 +259,17 @@ body {
   justify-content: space-between;
 }
 
+/* Selector is 3 classes deep so it beats the grey .app-page .page-badge background defined below. */
+.debate-archive .page-badge.archive-format-debate_room {
+  background: linear-gradient(135deg, #2f3542, #4a5568);
+  color: #fff;
+}
+
+.debate-archive .page-badge.archive-format-collaboration_room {
+  background-image: linear-gradient(135deg, #d6f3e4, #a9e0c5);
+  color: #14573a;
+}
+
 .app-page .page-badge {
   display: inline-flex;
   align-items: center;
@@ -410,6 +422,13 @@ body {
   margin: 20px 0;
   background: white;
   text-align: center;
+}
+
+.debate-archive .archive-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
 }
 
 .debate-archive .archive-list {
