@@ -175,7 +175,7 @@ class DebateTest(unittest.TestCase):
         with patch.dict('os.environ', {'OPENAI_API_KEY': 'test-key'}), patch('main.complete', AsyncMock(return_value=('Argument', {}))), \
                 patch.multiple('main.debates', start_run=start, finish_run=AsyncMock(return_value=True),
                                save_message=AsyncMock(return_value=True), save_judgment=AsyncMock(return_value=True)):
-            self.client.post('/debate', json={'question': 'Test', 'rounds': 1, 'mode': 'collaborative_convergence'})
+            self.client.post('/debate', json={'question': 'Test', 'rounds': 1, 'mode': 'collaborative_open'})
             self.client.post('/debate', json={'question': 'Test', 'rounds': 1})
         self.assertEqual([c.args[4] for c in start.await_args_list], ['collaboration_room', 'debate_room'])
 
