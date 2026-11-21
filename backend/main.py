@@ -33,6 +33,7 @@ import logging
 import os
 import re
 import time
+import warnings
 import asyncpg
 import litellm
 
@@ -63,6 +64,14 @@ from debate_engine import (
 )
 
 logger = logging.getLogger("uvicorn.error")
+
+# LiteLLM 1.53's internal logging calls ModelResponse.model_dump(), and newer Pydantic warns about its
+# Choices/StreamingChoices union on every completion. The response data is unaffected, so silence only that warning.
+warnings.filterwarnings(
+    "ignore",
+    message=r"(?s)Pydantic serializer warnings:.*StreamingChoices",
+    category=UserWarning,
+)
 
 
 async def init_conn(conn):

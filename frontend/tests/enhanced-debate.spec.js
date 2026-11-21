@@ -101,7 +101,16 @@ test('configuration starts one request and local analysis preserves all settings
   await page.getByRole('link', { name: 'Analyze the Debate', exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === analysisPath);
   await expect(page.getByRole('heading', { name: 'Debate Analysis', exact: true })).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Debate summary' }).locator('.page-metric-value')).toHaveText(['3', '11', '78']);
+  const summary = page.getByRole('region', { name: 'Debate summary' });
+  await expect(summary.locator('.page-metric-value')).toHaveText(['3', '11', '78', 'Tie', '10 → 30']);
+  await expect(summary.getByRole('article', { name: 'Verdict' })).not.toContainText('Winning model:');
+  await expect(summary.getByRole('article', { name: 'Matchup' })).toContainText('Agent A: Claude Haiku 5.5 (Anthropic)');
+  await expect(summary.getByRole('article', { name: 'Matchup' })).toContainText('Agent B: Gemini 3.5 Flash-Lite (Google)');
+  await expect(summary.getByRole('article', { name: 'Matchup' })).toContainText('Judge: GPT-6 Sol (OpenAI)');
+  await expect(summary.getByRole('article', { name: 'Tokens by role' })).toContainText('Agent A: Prompt 20 · Completion 6');
+  await expect(summary.getByRole('article', { name: 'Tokens by role' })).toContainText('Agent B: Prompt 10 · Completion 4');
+  await expect(summary.getByRole('article', { name: 'Tokens by role' })).toContainText('Judge: Prompt 30 · Completion 8');
+  await expect(summary.getByRole('article', { name: 'Context growth' })).toContainText('+20 tokens');
   await expect(page.locator('.response-metrics').first()).toContainText('Words: 3');
   await expect(page.locator('.response-metrics').first()).toContainText('Total tokens: 14');
   await expect(page.locator('.response-metrics').last()).toContainText('Words: 5');
@@ -112,13 +121,36 @@ test('configuration starts one request and local analysis preserves all settings
   expect(requests).toBe(1);
 });
 
+test('analysis shows the winning model and same-model matchup flag', async ({ page }) => {
+  const winningMessages = completedMessages.map(message => ({
+    ...message,
+    model: 'gpt-6-luna',
+  }));
+  winningMessages[2] = { ...winningMessages[2], content: 'Verdict: AgentB\nThe strongest argument.' };
+  await page.route('**/debate', route => fulfillEvents(route, [...winningMessages, { type: 'done' }]));
+  await page.goto(configurationPath);
+  await startDefaultDebate(page);
+  await page.getByRole('link', { name: 'Analyze the Debate', exact: true }).click();
+  const summary = page.getByRole('region', { name: 'Debate summary' });
+  await expect(summary.getByRole('article', { name: 'Verdict' })).toContainText('Agent B');
+  await expect(summary.getByRole('article', { name: 'Verdict' })).toContainText('Winning model: GPT-6 Luna (OpenAI)');
+  await expect(summary.getByRole('article', { name: 'Matchup' })).toContainText('All three roles use the same model.');
+});
+
 test('analysis stays gated through streaming and step navigation never restarts the request', async ({ page }) => {
   await page.goto(configurationPath);
   await installStream(page);
   await startDefaultDebate(page);
+  const tracker = page.getByRole('region', { name: 'Debate progress', exact: true });
+  await expect(tracker).toContainText('Agents are still working');
+  await expect(tracker).toContainText('0 of 3 responses complete');
+  await expect(tracker).toContainText('Up next: Round 1 of 1 · Agent A is preparing a response');
   await sendEvents(page, [completedMessages[0], { type: 'waiting', message: 'Retrying shortly.' }]);
   await expect(page.getByText('Against.\nSecond point.', { exact: true })).toBeVisible();
   await expect(page.getByRole('status')).toHaveText('Retrying shortly.');
+  await expect(tracker).toContainText('1 of 3 responses complete');
+  await expect(tracker).toContainText('Up next: Round 1 of 1 · Agent B is preparing a response');
+  expect(await tracker.evaluate(el => el.previousElementSibling?.classList.contains('transcript'))).toBe(true);
   await expect(page.getByRole('link', { name: 'Analyze the Debate', exact: true })).toHaveCount(0);
   const steps = page.getByRole('navigation', { name: 'Enhanced debate steps' });
   await expect(steps.getByText('Analysis', { exact: true })).toHaveAttribute('aria-disabled', 'true');
@@ -131,12 +163,30 @@ test('analysis stays gated through streaming and step navigation never restarts 
     window.dispatchEvent(new PopStateEvent('popstate'));
   }, analysisPath);
   await expect(page).toHaveURL(url => url.pathname === roomPath);
-  await sendEvents(page, completedMessages.slice(1));
+  await sendEvents(page, completedMessages.slice(1, 2));
+  await expect(tracker).toContainText('Up next: The judge is preparing the verdict');
+  await sendEvents(page, completedMessages.slice(2));
   await expect(page.locator('.transcript article')).toHaveCount(3);
   await expect(page.getByRole('link', { name: 'Analyze the Debate', exact: true })).toHaveCount(0);
+  await expect(tracker).toContainText('Up next: Finalizing and saving the debate');
   await sendEvents(page, [{ type: 'done' }], true);
   await expect(page.getByRole('link', { name: 'Analyze the Debate', exact: true })).toBeVisible();
+  await expect(tracker).toHaveCount(0);
   expect(await page.evaluate(() => window.enhancedRequestCount)).toBe(1);
+});
+
+test('analysis opens at the top instead of keeping the debate room scroll position', async ({ page }) => {
+  await page.route('**/debate', route => fulfillEvents(route, [...completedMessages, { type: 'done' }]));
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await page.goto(configurationPath);
+  await startDefaultDebate(page);
+  const analyze = page.getByRole('link', { name: 'Analyze the Debate', exact: true });
+  await analyze.scrollIntoViewIfNeeded();
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await analyze.click();
+  await expect(page.getByRole('heading', { name: 'Debate Analysis', exact: true })).toBeVisible();
+  // Read immediately so a smooth scroll still in progress would fail.
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 });
 
 test('missing token totals remain unavailable while reported zeros are retained', async ({ page }) => {
@@ -152,14 +202,15 @@ test('missing token totals remain unavailable while reported zeros are retained'
   await startDefaultDebate(page);
   await page.getByRole('link', { name: 'Analyze the Debate', exact: true }).click();
   const values = page.getByRole('region', { name: 'Debate summary' }).locator('.page-metric-value');
-  await expect(values).toHaveText(['3', '11', 'Not available']);
+  await expect(values).toHaveText(['3', '11', 'Not available', 'Tie', '10 → 30']);
+  await expect(page.getByRole('article', { name: 'Tokens by role' })).toContainText('Agent A: Prompt 20 · Completion Not available');
   await expect(page.getByText('Token totals reported for 2 of 3 responses.', { exact: false })).toBeVisible();
   await expect(page.locator('.response-metrics').nth(1)).toContainText('Prompt tokens: 20');
   await expect(page.locator('.response-metrics').nth(1)).toContainText('Total tokens: Not reported');
   await page.getByRole('link', { name: 'Configure Another Debate', exact: true }).click();
   await page.getByRole('button', { name: 'Start Debate', exact: true }).click();
   await page.getByRole('link', { name: 'Analyze the Debate', exact: true }).click();
-  await expect(values).toHaveText(['3', '11', '0']);
+  await expect(values).toHaveText(['3', '11', '0', 'Tie', '0 → 0']);
   expect(requests).toBe(2);
 });
 

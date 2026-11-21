@@ -179,7 +179,8 @@
     "room": {
       "title": "Debate Room",
       "description": "Watch each completed response arrive. Analysis becomes available after the debate finishes with a judge's verdict.",
-      "noVerdict": "The debate ended without a judge's verdict. Analysis is unavailable. Return to configuration to start a new debate."
+      "noVerdict": "The debate ended without a judge's verdict. Analysis is unavailable. Return to configuration to start a new debate.",
+      "progressTitle": "Agents are still working"
     },
     "analysis": {
       "title": "Debate Analysis",

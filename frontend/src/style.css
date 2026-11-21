@@ -220,6 +220,60 @@ body {
   margin: 0;
 }
 
+.app-page .debate-progress {
+  margin-top: 16px;
+  padding: 16px 22px;
+  border: 1px dashed #7189ac;
+  border-radius: 8px;
+  background: #f8fafd;
+}
+
+.app-page .debate-progress-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: .9rem;
+}
+
+.app-page .debate-progress-heading .page-muted {
+  margin-left: auto;
+}
+
+.app-page .debate-progress progress {
+  display: block;
+  width: 100%;
+  margin: 10px 0 8px;
+  accent-color: #263e64;
+}
+
+.app-page .debate-progress p {
+  margin: 0;
+  font-size: .85rem;
+}
+
+.app-page .debate-progress-spinner {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid #c9d4e5;
+  border-top-color: #263e64;
+  border-radius: 50%;
+  animation: debate-progress-spin .9s linear infinite;
+}
+
+@keyframes debate-progress-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-page .debate-progress-spinner {
+    animation: none;
+  }
+}
+
 .app-page .verdict,
 .app-page .page-callout {
   border-color: #7189ac;

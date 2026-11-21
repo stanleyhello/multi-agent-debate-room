@@ -22,7 +22,10 @@ Transcript:  docs/genai_prompts/ne-collaborationroom-saving.md
 
 import asyncio
 import json
+import subprocess
+import sys
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -303,6 +306,16 @@ class DebateTest(unittest.TestCase):
         self.assertEqual(usage['total_tokens'], 7)
         completion.assert_awaited_once_with(model='gpt-6-luna', messages=[
             {'role': 'system', 'content': 'Agent instructions'}, {'role': 'user', 'content': 'Transcript'}])
+
+    def test_litellm_response_serializer_warnings_are_silenced(self):
+        # A fresh interpreter mirrors uvicorn importing main; unittest's runner overrides warning filters in-process.
+        script = ("import asyncio, main; print(asyncio.run(main.complete("
+                  "'gpt-4o-mini', 'Agent instructions', 'Transcript', mock_response='Offline reply'))[0])")
+        result = subprocess.run([sys.executable, '-c', script], cwd=Path(__file__).parent,
+                                capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), 'Offline reply')
+        self.assertNotIn('Pydantic serializer warnings', result.stderr)
 
     def test_openrouter_models_use_their_own_key_for_all_roles(self):
         for model in ('openrouter/qwen/qwen3.7-flash', 'openrouter/openai/gpt-oss-20b',

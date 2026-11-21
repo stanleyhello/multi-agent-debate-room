@@ -12,6 +12,16 @@ export default function DebateRoomEnhanced() {
   const configuration = debate.configuration;
   if (!configuration) return <Navigate to="/enhanced-debate/configuration" replace />;
 
+  // Mirrors the backend schedule: two agent turns per round, then one Judge turn.
+  const rounds = Number(configuration.rounds);
+  const agentTurns = rounds * 2;
+  const totalSteps = agentTurns + 1;
+  const completedSteps = Math.min(debate.messages.length, totalSteps);
+  const speakers = configuration.firstSpeaker === 'Agent B' ? ['Agent B', 'Agent A'] : ['Agent A', 'Agent B'];
+  const pendingStep = completedSteps < agentTurns
+    ? `Round ${Math.floor(completedSteps / 2) + 1} of ${rounds} · ${speakers[completedSteps % 2]} is preparing a response`
+    : completedSteps < totalSteps ? 'The judge is preparing the verdict' : 'Finalizing and saving the debate';
+
   return (
     <>
       <header>
@@ -32,6 +42,18 @@ export default function DebateRoomEnhanced() {
       {debate.error && <p role="alert" className="error">{debate.error}</p>}
       {debate.phase === 'completed' && !canAnalyze && <p role="alert" className="error">{copy.noVerdict}</p>}
       <DebateTranscript messages={debate.messages} />
+      {debate.phase === 'running' && (
+        <section aria-label="Debate progress" className="debate-progress">
+          <div className="debate-progress-heading">
+            <span className="debate-progress-spinner" aria-hidden="true" />
+            <strong>{copy.progressTitle}</strong>
+            <span className="page-muted">{completedSteps} of {totalSteps} responses complete</span>
+          </div>
+          <progress value={completedSteps} max={totalSteps} aria-label="Responses complete"
+            aria-valuetext={`${completedSteps} of ${totalSteps} responses complete`} />
+          <p className="page-muted">Up next: {pendingStep}…</p>
+        </section>
+      )}
       {debate.phase === 'completed' && <SaveStatusBanner status={debate.saveStatus} />}
       <div className="page-actions">
         {canAnalyze && <Link className="page-button" to="/enhanced-debate/analysis">Analyze the Debate</Link>}
