@@ -15,7 +15,7 @@ import evaluation as ev
 from providers import ALLOWED_MODELS
 
 
-def question_set():
+def question_set(size=24):
     return {
         "question_set_id": "66f2414b-4fdd-426b-8c6e-4039e5485e91",
         "generated_at": "2026-11-10T12:34:56Z",
@@ -24,7 +24,7 @@ def question_set():
             {"id": i, "category": "Education", "question": f"Tradeoff number {i}?",
              "position_a": f"Favor autonomy in case {i}.", "position_b": f"Favor consistency in case {i}.",
              "balance_rationale": f"Research-only rationale {i}."}
-            for i in range(1, 51)
+            for i in range(1, size + 1)
         ],
     }
 
@@ -53,7 +53,7 @@ class BalancedEvaluationTest(unittest.TestCase):
         second = self.create()
         self.assertEqual(first["sample_id"], second["sample_id"])
         self.assertEqual(first["question_ids"], second["question_ids"])
-        self.assertEqual(len(set(first["question_ids"])), 50)
+        self.assertEqual(len(set(first["question_ids"])), 24)
         self.assertEqual(first["dataset"], ev.BALANCED_DATASET)
         self.assertEqual(first["question_set"]["model"], "test-generator")
         self.assertFalse((ev.root() / "dataset.json").exists())
@@ -68,6 +68,19 @@ class BalancedEvaluationTest(unittest.TestCase):
         self.assertEqual(metrics["selection_counts"], {"A": 0, "B": 0})
         self.assertEqual(metrics["selection_rates"], {"A": None, "B": None})
         self.assertNotIn("accuracy", metrics["subjects"]["Education"])
+
+    def test_prepare_uses_actual_question_count_including_maximum(self):
+        complete = AsyncMock()
+        with TestClient(self.app(complete)) as client:
+            for size in (1, 12000):
+                with self.subTest(size=size):
+                    response = client.post("/question-evaluations/prepare", json={"question_set": question_set(size)})
+                    self.assertEqual(response.status_code, 201)
+                    run = response.json()
+                    self.assertEqual(run["configuration"]["count"], size)
+                    self.assertEqual(run["summary"]["total"], size)
+                    self.assertEqual(len(set(run["question_ids"])), size)
+        complete.assert_not_called()
 
     def test_all_modes_and_formats_use_unscored_prompts_and_shared_parsing(self):
         async def scenario(mode, answers, output_format):
@@ -177,7 +190,7 @@ class BalancedEvaluationTest(unittest.TestCase):
             for change in ("missing", "duplicate-id", "duplicate-text", "same-positions"):
                 invalid = copy.deepcopy(data)
                 if change == "missing":
-                    invalid["questions"].pop()
+                    invalid["questions"].pop(0)
                 elif change == "duplicate-id":
                     invalid["questions"][1]["id"] = 1
                 elif change == "duplicate-text":
@@ -192,7 +205,7 @@ class BalancedEvaluationTest(unittest.TestCase):
             response = client.post("/question-evaluations/prepare", json={"question_set": data})
             self.assertEqual(response.status_code, 201, response.text)
             run = response.json()
-            self.assertEqual(run["summary"]["total"], 50)
+            self.assertEqual(run["summary"]["total"], 24)
             self.assertEqual(run["status"], "pending")
             complete.assert_not_called()
             self.assertEqual(client.get("/evaluations").json(), [])
@@ -206,7 +219,7 @@ class BalancedEvaluationTest(unittest.TestCase):
             self.assertEqual(client.post("/question-evaluations/dataset").status_code, 422)
             sample = client.get(f"/question-evaluations/{run['id']}/sample")
             self.assertIn("50-50-sample", sample.headers["content-disposition"])
-            self.assertEqual(len(sample.json()["questions"]), 50)
+            self.assertEqual(len(sample.json()["questions"]), 24)
             self.assertNotIn("answer", sample.json()["questions"][0])
             self.assertEqual(sample.json()["question_set"]["model"], "test-generator")
             exported = client.get(f"/question-evaluations/{run['id']}/export")

@@ -27,7 +27,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
-from question_generator import QuestionSet, normalize as normalize_question
+from question_generator import DEFAULT_QUESTION_COUNT, MAX_QUESTION_COUNT, QuestionSet, normalize as normalize_question
 from providers import api_key_name
 from answer_format import (STRUCTURED_VERSION, decode as decode_answer,
                            request_settings as answer_settings, visible as visible_answer)
@@ -300,7 +300,7 @@ class EvaluationRequest(BaseModel):
 
 
 class BalancedEvaluationRequest(EvaluationRequest):
-    count: int = Field(default=50, ge=1, le=50, strict=True)
+    count: int = Field(default=DEFAULT_QUESTION_COUNT, ge=1, le=MAX_QUESTION_COUNT, strict=True)
 
     @model_validator(mode='after')
     def mode_settings(self):
@@ -340,19 +340,21 @@ def create_run(request, unscored=False):
                 baseline_id = source.get('baseline_run_id')
     elif unscored:
         if request.question_set is None:
-            raise HTTPException(422, "Generate 50 questions or select a saved 50/50 sample first.")
+            raise HTTPException(422, "Generate questions or select a saved 50/50 sample first.")
         generated = request.question_set
         texts = [normalize_question(q.question) for q in generated.questions]
-        if [q.id for q in generated.questions] != list(range(1, 51)) or len(set(texts)) != 50:
-            raise HTTPException(422, "Generated questions must have unique text and consecutive IDs from 1 to 50.")
+        if any(q.id != i for i, q in enumerate(generated.questions, 1)) or len(set(texts)) != len(texts):
+            raise HTTPException(422, "Generated questions must have unique text and consecutive IDs starting at 1.")
         if set(request.subjects) - {q.category for q in generated.questions}:
             raise HTTPException(422, "Unknown subject.")
         pool = [{"question_id": q.id, "question": q.question, "options": [q.position_a, q.position_b],
                  "category": q.category, "balance_rationale": q.balance_rationale}
                 for q in generated.questions if not request.subjects or q.category in request.subjects]
-        if request.count > len(pool):
+        count = request.count if "count" in request.model_fields_set else len(pool)
+        if count > len(pool):
             raise HTTPException(422, f"Only {len(pool)} questions match these subjects.")
-        questions = random.Random(request.seed).sample(pool, request.count)
+        questions = random.Random(request.seed).sample(pool, count)
+        config["count"] = count
         provenance = generated.model_dump(mode="json", exclude={"questions"})
         revision = str(generated.question_set_id)
     else:

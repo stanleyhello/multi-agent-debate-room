@@ -22,7 +22,9 @@ import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import content from '../content.json';
 import { isRecord } from '../debate';
 import { apiUrl } from '../useDebate';
-import { downloadQuestionSet, isQuestionSet, QuestionSet } from '../questionSets';
+import { DEFAULT_QUESTION_COUNT, MAX_QUESTION_COUNT, GENERATION_BATCH_SIZE, downloadQuestionSet, isQuestionSet, QuestionSet } from '../questionSets';
+
+const PAGE_SIZE = 25;
 
 type DebateQuestionGeneratorProps = {
   onGenerated?: (result: QuestionSet) => void;
@@ -35,6 +37,9 @@ export default function DebateQuestionGenerator({ onGenerated, onLoadingChange, 
   const id = useId();
   const [prompt, setPrompt] = useState(t.defaultPrompt);
   const [category, setCategory] = useState('mixed');
+  const [count, setCount] = useState(String(DEFAULT_QUESTION_COUNT));
+  const [completed, setCompleted] = useState(0);
+  const [page, setPage] = useState(0);
   const [result, setResult] = useState<QuestionSet | null>(null);
   const [questionsOpen, setQuestionsOpen] = useState(false);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
@@ -50,42 +55,62 @@ export default function DebateQuestionGenerator({ onGenerated, onLoadingChange, 
 
   async function generate() {
     if (activeRequest.current || disabled) return;
+    const target = Number(count);
+    if (!Number.isInteger(target) || target < 1 || target > MAX_QUESTION_COUNT) {
+      setError(t.invalidCount);
+      return;
+    }
     setError('');
     const controller = new AbortController();
     activeRequest.current = controller;
     setLoading(true);
+    setCompleted(0);
     let timedOut = false;
-    const timer = window.setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, 250_000);
+    let timer: number | undefined;
     try {
-      const response = await fetch(`${apiUrl}/api/components/questions/generate`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ count: 50, category, prompt }),
-      });
-      if (!response.ok) {
-        let message = `${t.requestError} (HTTP ${response.status}).`;
-        try {
-          const body: unknown = await response.json();
-          if (isRecord(body) && typeof body.detail === 'string') message = body.detail;
-        } catch {
-          // Proxies may return HTML instead of the API error object.
+      const previous: string[] = [];
+      const seen = new Set<string>();
+      let combined: QuestionSet | undefined;
+      do {
+        const batchSize = Math.min(GENERATION_BATCH_SIZE, target - previous.length);
+        timer = window.setTimeout(() => { timedOut = true; controller.abort(); }, 250_000);
+        const response = await fetch(`${apiUrl}/api/components/questions/generate`, {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ count: batchSize, category, prompt,
+            ...(previous.length ? { previous_questions: previous } : {}) }),
+        });
+        if (!response.ok) {
+          let message = `${t.requestError} (HTTP ${response.status}).`;
+          try {
+            const body: unknown = await response.json();
+            if (isRecord(body) && typeof body.detail === 'string') message = body.detail;
+          } catch {
+            // Proxies may return HTML instead of the API error object.
+          }
+          throw new Error(message);
         }
-        throw new Error(message);
-      }
-      const data: unknown = await response.json();
-      if (!isQuestionSet(data)) throw new Error(t.invalidResponse);
-      if (controller.signal.aborted) return;
-      setResult(data);
+        const batch: unknown = await response.json();
+        window.clearTimeout(timer);
+        if (controller.signal.aborted) return;
+        if (!isQuestionSet(batch, seen) || batch.questions.length !== batchSize
+          || (combined && combined.model !== batch.model)) throw new Error(t.invalidResponse);
+        combined ??= { ...batch, questions: [] };
+        for (const q of batch.questions) {
+          previous.push(q.question);
+          combined.questions.push({ ...q, id: previous.length });
+        }
+        setCompleted(previous.length);
+      } while (previous.length < target);
+      setResult(combined);
+      setPage(0);
       setQuestionsOpen(false);
       setExpanded(new Set());
-      onGenerated?.(data);
+      onGenerated?.(combined);
     } catch (failure) {
       if (activeRequest.current !== controller) return;
-      setError(timedOut ? t.timeoutError
+      setError(timedOut ? t.timeoutError : controller.signal.aborted ? t.cancelled
         : failure instanceof TypeError ? t.networkError
         : failure instanceof SyntaxError ? t.invalidResponse
         : failure instanceof Error ? failure.message : t.requestError);
@@ -126,13 +151,22 @@ export default function DebateQuestionGenerator({ onGenerated, onLoadingChange, 
           aria-describedby={`${id}-prompt-help`} disabled={loading || disabled}
           onChange={event => setPrompt(event.target.value)} />
         <p id={`${id}-prompt-help`} className="page-muted">{t.promptHelp}</p>
-        <button type="submit" disabled={loading || disabled}>{result ? t.regenerate : t.generate}</button>
+        <div className="generation-actions">
+          <label htmlFor={`${id}-count`}>{t.count}</label>
+          <input id={`${id}-count`} type="number" min={1} max={MAX_QUESTION_COUNT} step={1} required
+            value={count} disabled={loading || disabled} aria-describedby={`${id}-caution`}
+            onChange={event => setCount(event.target.value)} />
+          <button type="submit" disabled={loading || disabled}>{t.generate}</button>
+          <span id={`${id}-caution`}>{t.caution}</span>
+        </div>
       </form>
       {loading && <div className="status">
-        <p id={`${id}-progress-status`} role="status">{result ? t.regenerating : t.loading}</p>
+        <p id={`${id}-progress-status`} role="status">{result ? t.regenerating : t.loading} {completed} / {count}.</p>
         <progress className="generation-progress"
+          value={completed || undefined} max={Number(count)}
           aria-label={result ? t.regeneratingProgress : t.generatingProgress}
           aria-describedby={`${id}-progress-status`} />
+        <button type="button" onClick={() => activeRequest.current?.abort()}>{t.cancel}</button>
       </div>}
       {error && <p role="alert" className="error">{error}</p>}
       {result && <>
@@ -155,7 +189,7 @@ export default function DebateQuestionGenerator({ onGenerated, onLoadingChange, 
                 <th scope="col">#</th><th scope="col">{t.category}</th>
                 <th scope="col">{t.question}</th><th scope="col">{t.details}</th>
               </tr></thead>
-              <tbody>{result.questions.map(question => {
+              <tbody>{result.questions.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE).map(question => {
                 const open = expanded.has(question.id);
                 return <Fragment key={question.id}>
                   <tr>
@@ -181,6 +215,12 @@ export default function DebateQuestionGenerator({ onGenerated, onLoadingChange, 
               })}</tbody>
             </table>
           </div>
+          {result.questions.length > PAGE_SIZE && <div className="page-actions">
+            <button type="button" disabled={!page} onClick={() => setPage(p => p - 1)}>Previous questions</button>
+            <span>Page {page + 1} of {Math.ceil(result.questions.length / PAGE_SIZE)}</span>
+            <button type="button" disabled={(page + 1) * PAGE_SIZE >= result.questions.length}
+              onClick={() => setPage(p => p + 1)}>Next questions</button>
+          </div>}
         </details>
       </>}
     </section>

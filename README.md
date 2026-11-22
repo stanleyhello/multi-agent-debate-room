@@ -80,20 +80,21 @@ Old `/services` links redirect to `/enhanced-debate/configuration`.
 Open **50/50 Test** at `/components` after signing in. The reusable
 `frontend/src/components/50-50qs.tsx` component is rendered by
 `frontend/src/pages/50-50QuestionTest.tsx`. Customize the researcher guidance and
-choose a category, then select **Generate 50 Questions**. An indeterminate progress
-bar indicates generation or regeneration is running; the API does not report
-percentage completion. Open the **Generated debate questions (50)** twisty to see
-the questions, then expand individual rows for opposing positions and a balance
-rationale. The question list starts closed after each successful generation.
-**Regenerate** replaces results only after a
-complete valid set arrives; previous results and downloads remain available on failure.
+choose a category, enter **1–12,000** questions (default **8**), then select
+**Generate Questions**. More than 8 can take minutes; large sets can take hours
+and consume hundreds of paid calls. Keep the tab open. Progress updates after
+each batch. **Cancel generation** stops further batches; an in-flight call may
+still consume credits. Open **Generated debate questions** to browse the completed
+set in pages of 25 and expand rows for the opposing positions and balance rationale.
+Generating again replaces the displayed set only after every batch succeeds;
+previous results and downloads remain available on failure.
 Leaving or refreshing this page clears the generated in-memory set unless you have
 prepared or started an evaluation with it.
 
 The page reuses the MMLU evaluation controls and results workflow, but replaces the
 MMLU dataset importer with the generator. Choose single-agent, debate, convergence,
 or independent voting, along with models, prompts, answer format, sample size/seed,
-temperature, output limit, and concurrency. New samples default to all 50 generated
+temperature, output limit, and concurrency. New samples default to all generated
 questions; a subject filter or smaller sample can select fewer. **Prepare sample
 without running** freezes questions and settings without evaluation-model calls.
 Question generation itself uses provider credits. **Start** and **Resume** use
@@ -108,8 +109,8 @@ comparisons of unchanged/changed selections. Agreement uses only pairs with vali
 answers in both runs; changes do not mean improvements or regressions.
 
 The `/question-evaluations` API provides prepare/start, saved runs, pause/resume,
-comparison, and JSON/sample downloads. New requests include the generator's full
-`question_set` response; reuse requests instead include `source_run_id` and optionally
+comparison, and JSON/sample downloads. New requests include the complete generated
+`question_set`; reuse requests instead include `source_run_id` and optionally
 `source_limit`. Validated snapshots, generator metadata, settings, attempts, and
 results are saved in the existing `EVALUATION_DATA_DIR` run/sample storage, not the
 database. The generator's balance rationale is preserved for research but excluded
@@ -120,22 +121,28 @@ keys, scoring, defaults, and evaluation protocols are unchanged.
 The backend's `POST /api/components/questions/generate` accepts:
 
 ```json
-{"count": 50, "category": "mixed", "prompt": "Favor everyday tradeoffs."}
+{"count": 8, "category": "mixed", "prompt": "Favor everyday tradeoffs."}
 ```
 
-Only count 50 is supported. Category can be `mixed` (default) or one of the eight
+Each request generates one batch of 1–24 questions (default 8). For larger sets,
+the browser requests batches sequentially, sending `previous_questions` (the
+earlier question titles) with each continuation. It combines complete batches
+under the first batch's set ID and assigns consecutive IDs across the set.
+Category can be `mixed` (default) or one of the eight
 category names shown in the UI; optional `prompt` is limited to 4,000 characters.
 Researcher guidance cannot replace the backend's core generation instructions.
-Mixed sets contain seven questions each for ethics/philosophy and public policy,
-and six each for the remaining six categories. A single-category set contains 50
-questions in that category.
+Mixed sets allocate questions as evenly as possible across the eight categories;
+any remainder goes to categories in display order. A single-category set uses
+that category for every question.
 
 Generation uses the existing LiteLLM OpenAI integration with strict JSON-schema
 output, then validates every field independently. Blank/malformed rows, identical
-positions, normalized duplicates, and close lexical paraphrases are rejected.
-Up to three calls supplement the missing questions/category slots; incomplete sets
-return an explicit error, never mock questions or a partial success. Each call has
-a 90-second deadline and the entire request a 240-second deadline. Provider
+positions, and normalized duplicate titles are rejected across the set. Close
+lexical paraphrases are checked within the batch and against the last 24 prior
+titles, keeping the model prompt and fuzzy comparisons bounded. Up to three calls
+per batch fill missing questions/category slots; incomplete batches return an
+error, never mock questions or a partial success. Each call has a 90-second
+deadline and each batch request a 240-second deadline. Provider
 authentication, quota/rate-limit, timeout, and response errors are reported without
 including provider credentials. Set any reverse-proxy timeout above 250 seconds;
 the Cloud Run deployment now allows 300 seconds.
@@ -169,7 +176,7 @@ the generator endpoint is directly callable, like the existing debate endpoints.
 
 CSV and JSON downloads use the displayed set, with no further API calls. JSON
 preserves all metadata (`question_set_id`, UTC `generated_at`, configured `model`)
-and all 50 numbered questions. CSV includes that metadata on every record and uses
+and all generated questions. CSV includes that metadata on every record and uses
 UTF-8 with a BOM, quoted/escaped fields, and apostrophe prefixes for spreadsheet
 formula-like cells; JSON retains the original strings.
 

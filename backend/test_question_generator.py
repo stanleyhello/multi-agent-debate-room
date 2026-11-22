@@ -28,7 +28,7 @@ import litellm
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from question_generator import CATEGORIES, CandidateQuestion, QuestionSet, is_duplicate, router
+from question_generator import CATEGORIES, QuestionSet, is_duplicate, normalize, router
 
 ENDPOINT = "/api/components/questions/generate"
 app = FastAPI()
@@ -37,7 +37,7 @@ app.include_router(router)
 
 def candidates():
     categories = [category for index, category in enumerate(CATEGORIES)
-                  for _ in range(7 if index < 2 else 6)]
+                  for _ in range(3)]
     return [{
         "category": category,
         # Distinct synthetic strings exercise structural validation, not semantic balance.
@@ -65,7 +65,7 @@ class QuestionGeneratorTest(unittest.TestCase):
         self.rows = candidates()
 
     def post(self, **body):
-        return self.client.post(ENDPOINT, json={"count": 50, **body})
+        return self.client.post(ENDPOINT, json={"count": 24, **body})
 
     def test_complete_set_metadata_schema_prompt_and_no_secrets(self):
         mock = AsyncMock(return_value=completion(self.rows))
@@ -76,7 +76,7 @@ class QuestionGeneratorTest(unittest.TestCase):
         QuestionSet.model_validate(data)
         UUID(data["question_set_id"])
         self.assertIsNotNone(datetime.fromisoformat(data["generated_at"]).tzinfo)
-        self.assertEqual([q["id"] for q in data["questions"]], list(range(1, 51)))
+        self.assertEqual([q["id"] for q in data["questions"]], list(range(1, 25)))
         self.assertEqual(Counter(q["category"] for q in data["questions"]),
                          Counter(q["category"] for q in self.rows))
         self.assertNotIn("private-test-openai-key", response.text)
@@ -90,20 +90,20 @@ class QuestionGeneratorTest(unittest.TestCase):
         self.assertIn("NOT evidence", kwargs["messages"][0]["content"])
 
     def test_duplicates_and_invalid_rows_are_supplemented(self):
-        rows = self.rows[:47] + [
+        rows = self.rows[:21] + [
             {**self.rows[0], "question": self.rows[0]["question"].upper() + " !!"},
-            {**self.rows[48], "position_a": "  "},
-            {**self.rows[49], "question": 123},
+            {**self.rows[19], "position_a": "  "},
+            {**self.rows[20], "question": 123},
         ]
-        mock = AsyncMock(side_effect=[completion(rows), completion(self.rows[47:])])
+        mock = AsyncMock(side_effect=[completion(rows), completion(self.rows[21:])])
         with patch("question_generator.acompletion", mock):
             response = self.post()
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(mock.await_count, 2)
         supplement = json.loads(mock.await_args.kwargs["messages"][1]["content"])
         self.assertEqual(supplement["count"], 3)
-        self.assertEqual(len(supplement["accepted_questions"]), 47)
-        self.assertEqual(len(response.json()["questions"]), 50)
+        self.assertEqual(len(supplement["accepted_questions"]), 21)
+        self.assertEqual(len(response.json()["questions"]), 24)
 
     def test_malformed_batch_retries_and_exhaustion_never_returns_partial_set(self):
         for content in ("not json", "null", "[]", '{"questions": {}}',
@@ -137,9 +137,21 @@ class QuestionGeneratorTest(unittest.TestCase):
                 self.assertEqual(self.post().status_code, 502)
 
     def test_close_lexical_paraphrases_are_duplicates(self):
-        first = CandidateQuestion(**{**self.rows[0], "question": "Should cities make public transportation free for all residents?"})
-        second = CandidateQuestion(**{**self.rows[1], "question": "Should cities make public transit free for all residents?"})
+        first = normalize("Should cities make public transportation free for all residents?")
+        second = normalize("Should cities make public transit free for all residents?")
         self.assertTrue(is_duplicate(second, [first]))
+
+    def test_partial_mixed_batch_uses_remaining_categories_and_rejects_prior_duplicates(self):
+        # Five earlier slots used categories 0–4; the next five wrap around to 0 and 1.
+        prior = [self.rows[0]["question"], *[f"Earlier question {i}?" for i in range(4)]]
+        selected = [next(row for row in self.rows if row["category"] == CATEGORIES[i] and row["question"] not in prior)
+                    for i in (5, 6, 7, 0, 1)]
+        mock = AsyncMock(side_effect=[completion([self.rows[0], *selected[:3]]), completion(selected[3:])])
+        with patch("question_generator.acompletion", mock):
+            response = self.post(count=5, previous_questions=prior)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([q["question"] for q in response.json()["questions"]], [q["question"] for q in selected])
+        self.assertEqual(json.loads(mock.await_args.kwargs["messages"][1]["content"])["count"], 2)
 
     def test_single_category_and_configured_model(self):
         rows = [{**row, "category": "Education"} for row in self.rows]
@@ -150,11 +162,12 @@ class QuestionGeneratorTest(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["model"], "gpt-6-sol")
         self.assertEqual(json.loads(mock.await_args.kwargs["messages"][1]["content"])["category_counts"],
-                         {"Education": 50})
+                         {"Education": 24})
 
     def test_invalid_requests_and_missing_configuration_do_not_call_provider(self):
         with patch("question_generator.acompletion", AsyncMock()) as mock:
-            for body in ({"count": 49}, {"count": 51}, {"category": "unknown"},
+            for body in ({"count": 0}, {"count": 25}, {"count": 1.5}, {"count": "10"},
+                         {"count": 2, "previous_questions": ["Earlier?"] * 11999}, {"category": "unknown"},
                          {"prompt": "x" * 4001}, {"api_key": "browser-key"}):
                 self.assertEqual(self.post(**body).status_code, 422)
             for config in ({"OPENAI_API_KEY": ""}, {"OPENAI_API_KEY": "put_your_key_here"},

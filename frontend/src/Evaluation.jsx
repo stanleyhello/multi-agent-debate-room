@@ -4,6 +4,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import DebateControls from './DebateControls';
+import { DEFAULT_QUESTION_COUNT, MAX_QUESTION_COUNT } from './questionSets';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
@@ -30,7 +31,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   const [runs, setRuns] = useState([]);
   const [run, setRun] = useState(null);
   const [model, setModel] = useState(models[0].id);
-  const [count, setCount] = useState(unscored ? 50 : 500);
+  const [count, setCount] = useState(unscored ? DEFAULT_QUESTION_COUNT : 500);
   const [seed, setSeed] = useState(42);
   const [subject, setSubject] = useState('');
   const [temperature, setTemperature] = useState(0);
@@ -66,7 +67,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   useEffect(() => { refresh().catch(err => setError(err.message)); }, []);
   useEffect(() => {
     if (!unscored || !questionSet) return;
-    setSourceRun(''); setSourceLimit(''); setSubject(''); setCount(50);
+    setSourceRun(''); setSourceLimit(''); setSubject(''); setCount(questionSet.questions.length);
     setNotice('Generated questions are selected for the next sample. Existing saved runs are unchanged.');
   }, [questionSet]);
   useEffect(() => { setResultPage(0); setComparisonPage(0); }, [run?.id]);
@@ -173,7 +174,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
           setSourceRun(id);
           setSourceLimit('');
           const source = runs.find(r => r.id === id);
-          setCount(source?.summary.total ?? (unscored ? 50 : 500));
+          setCount(source?.summary.total ?? (unscored ? questionSet?.questions.length ?? DEFAULT_QUESTION_COUNT : 500));
           setSeed(source?.configuration.seed ?? 42);
           setSubject(source?.configuration.subjects?.length === 1 ? source.configuration.subjects[0] : '');
         }}>
@@ -190,7 +191,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         <option value="">Full saved sample</option>
         {runs.find(r => r.id === sourceRun)?.summary.total >= 10 && <option value="10">First 10 questions · pilot</option>}
       </select></label>}
-      <p className="hint">{unscored ? 'New samples default to all 50 generated questions. ' : 'The baseline defaults to 500 unique questions. '}
+      <p className="hint">{unscored ? 'New samples default to all generated questions. ' : 'The baseline defaults to 500 unique questions. '}
         Reusing a saved sample keeps the exact question IDs, order, options, and dataset version, regardless of later dataset updates.</p>
       <div className="evaluation-controls">
         <label>Answer format<select aria-label="Answer format" value={outputFormat}
@@ -204,12 +205,19 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         {evaluationMode === 'voting' && <label>Number of voting agents<input aria-label="Number of voting agents"
           type="number" min="1" max="20" required value={agentCount}
           onChange={e => setAgentCount(e.target.value)} disabled={busy} /></label>}
-        <label>Subject<select aria-label="Subject" value={subject} onChange={e => setSubject(e.target.value)} disabled={busy || Boolean(sourceRun)}>
+        <label>Subject<select aria-label="Subject" value={subject} onChange={e => {
+          const next = e.target.value;
+          setSubject(next);
+          if (unscored && questionSet) {
+            const available = questionSet.questions.filter(q => !next || q.category === next).length;
+            setCount(current => Math.min(current || available, available));
+          }
+        }} disabled={busy || Boolean(sourceRun)}>
           <option value="">All subjects</option>
           {subjects.map(s => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}
         </select></label>
         <label>Questions<input type="number" min="1" max={unscored
-          ? (subject ? questionSet?.questions.filter(q => q.category === subject).length : 50) || 50
+          ? (subject ? questionSet?.questions.filter(q => q.category === subject).length : dataset?.test_count) ?? MAX_QUESTION_COUNT
           : dataset?.test_count || 12032} required value={count}
           onChange={e => setCount(e.target.value)} disabled={busy || Boolean(sourceRun)} /></label>
         <label>Sample seed<input type="number" min="0" max="4294967295" required value={seed}

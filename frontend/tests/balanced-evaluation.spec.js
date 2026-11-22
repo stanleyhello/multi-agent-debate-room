@@ -19,7 +19,7 @@ const generated = {
   question_set_id: '66f2414b-4fdd-426b-8c6e-4039e5485e91',
   generated_at: '2026-11-10T12:34:56Z',
   model: 'test-generator',
-  questions: Array.from({ length: 50 }, (_, i) => ({
+  questions: Array.from({ length: 10 }, (_, i) => ({
     id: i + 1, category: 'Education', question: `Tradeoff number ${i + 1}?`,
     position_a: `Autonomy ${i + 1}`, position_b: `Consistency ${i + 1}`,
     balance_rationale: `Research rationale ${i + 1}`,
@@ -57,7 +57,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('**/api/components/questions/generate', route => route.fulfill({ json: generated }));
 });
 
-for (const mode of ['single', 'debate', 'convergence', 'voting']) {
+for (const mode of ['single', 'debate', 'convergence', 'collaborative_convergence', 'voting']) {
   test(`generated positions support ${mode} evaluation without MMLU requests or accuracy`, async ({ page }) => {
     const mmluRequests = [];
     page.on('request', request => {
@@ -86,13 +86,14 @@ for (const mode of ['single', 'debate', 'convergence', 'voting']) {
     await expect(page.getByRole('heading', { name: '50/50 Evaluation', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Start single-agent test' })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Import MMLU-Pro' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Generate 50 Questions' }).click();
+    await page.getByRole('button', { name: 'Generate Questions', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Start single-agent test' })).toBeEnabled();
-    await expect(page.getByLabel('Questions', { exact: true })).toHaveValue('50');
+    await expect(page.getByLabel('Questions', { exact: true })).toHaveValue('10');
     await page.getByLabel('Questions', { exact: true }).fill('1');
     await page.getByLabel('Answer format').selectOption('structured');
     await page.getByLabel('Evaluation format').selectOption(mode);
-    const start = mode === 'single' ? 'Start single-agent test' : `Start ${mode} evaluation`;
+    const start = mode === 'single' ? 'Start single-agent test'
+      : mode === 'collaborative_convergence' ? 'Start collaboration test' : `Start ${mode} evaluation`;
     await page.getByRole('button', { name: start }).click();
     await expect(page.getByText('Position A: 1 (100.0%)', { exact: true })).toBeVisible();
     await expect(page.getByText(/^Accuracy:/)).toHaveCount(0);
@@ -121,7 +122,7 @@ test('prepare, resume and reuse a saved sample for unscored comparison after rel
       prepareCount++;
       if (prepareCount === 1) {
         expect(config.question_set).toEqual(generated);
-        expect(config.count).toBe(50);
+        expect(config.count).toBe(generated.questions.length);
       } else {
         expect(config.question_set).toBeUndefined();
         expect(config.source_run_id).toBe('a'.repeat(32));
@@ -150,9 +151,9 @@ test('prepare, resume and reuse a saved sample for unscored comparison after rel
     return route.fulfill({ json: runs.find(run => run.id === id) });
   });
   await page.goto('/components');
-  await page.getByRole('button', { name: 'Generate 50 Questions' }).click();
+  await page.getByRole('button', { name: 'Generate Questions', exact: true }).click();
   await page.getByRole('button', { name: 'Prepare sample without running' }).click();
-  await expect(page.getByText('Prepared 50 unique questions. No model requests have started.')).toBeVisible();
+  await expect(page.getByText('Prepared 10 unique questions. No model requests have started.')).toBeVisible();
   await page.getByRole('button', { name: 'Start prepared evaluation' }).click();
   await page.reload();
   await page.getByLabel('Question sample').selectOption('a'.repeat(32));
@@ -177,10 +178,10 @@ test('failed regeneration preserves the selected set and evaluation API errors a
     return route.fulfill({ status: 503, json: { detail: 'Provider configuration required.' } });
   });
   await page.goto('/components');
-  await page.getByRole('button', { name: 'Generate 50 Questions' }).click();
+  await page.getByRole('button', { name: 'Generate Questions', exact: true }).click();
   await page.route('**/api/components/questions/generate', route =>
     route.fulfill({ status: 502, json: { detail: 'Generation failed.' } }));
-  await page.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await page.getByRole('button', { name: 'Generate Questions', exact: true }).click();
   await expect(page.getByRole('alert')).toHaveText('Generation failed.');
   await page.getByRole('button', { name: 'Start single-agent test' }).click();
   await expect(page.getByText('Provider configuration required.', { exact: true })).toBeVisible();

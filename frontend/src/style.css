@@ -335,6 +335,21 @@ body {
   max-width: 1100px;
 }
 
+.question-generator .generation-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+
+.question-generator .generation-actions input {
+  width: 7rem;
+}
+
+.question-generator .generation-actions span {
+  flex: 1 1 16rem;
+}
+
 .question-generator .generation-progress {
   width: 100%;
   accent-color: #263e64;

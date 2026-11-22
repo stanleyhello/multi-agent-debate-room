@@ -8,13 +8,19 @@ AI Use Citation:
 Assistance Tool:  Github Copilot using GPT-6 Astra
 Scope of Help:  Generate services to generate and handle question sets for 50-50qs.tsx component.
 
-Last Modified On: 
-Last Modified By: 
+Last Modified On: 11/20/2026
+Last Modified By: Thane Thompson
+AI Assistance Tool: Github Copilot using GPT-6 Astra.
+Change volumne of questions able to be generated.
 */
 
 
 
 import { isRecord } from './debate';
+
+export const DEFAULT_QUESTION_COUNT = 8;
+export const MAX_QUESTION_COUNT = 12_000;
+export const GENERATION_BATCH_SIZE = 24;
 
 export type DebateQuestion = {
   id: number;
@@ -34,22 +40,21 @@ export type QuestionSet = {
 
 const fields = ['category', 'question', 'position_a', 'position_b', 'balance_rationale'] as const;
 
-export function isQuestionSet(value: unknown): value is QuestionSet {
+export function isQuestionSet(value: unknown, seen = new Set<string>()): value is QuestionSet {
   if (!isRecord(value)
     || typeof value.question_set_id !== 'string'
     || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value.question_set_id)
     || typeof value.generated_at !== 'string' || !Number.isFinite(Date.parse(value.generated_at))
     || typeof value.model !== 'string' || !value.model.trim()
-    || !Array.isArray(value.questions) || value.questions.length !== 50) return false;
-  const questions = new Set<string>();
+    || !Array.isArray(value.questions) || value.questions.length < 1 || value.questions.length > MAX_QUESTION_COUNT) return false;
   for (const [index, question] of value.questions.entries()) {
     if (!isRecord(question) || question.id !== index + 1
       || !fields.every(field => typeof question[field] === 'string'
         && question[field].trim().length > 0 && question[field].length <= 1500)) return false;
     const text = String(question.question).normalize('NFKC').toLowerCase()
       .replace(/[^\p{L}\p{N}_]+/gu, ' ').trim();
-    if (!text || questions.has(text) || question.position_a === question.position_b) return false;
-    questions.add(text);
+    if (!text || seen.has(text) || question.position_a === question.position_b) return false;
+    seen.add(text);
   }
   return true;
 }
