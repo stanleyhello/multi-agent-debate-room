@@ -27,6 +27,7 @@ export default function Forecasting() {
   const [dataset, setDataset] = useState(null);
   const [overview, setOverview] = useState({ runs: [], live_execution_enabled: false });
   const [model, setModel] = useState('openrouter/openai/gpt-oss-120b');
+  const [secondModel, setSecondModel] = useState('');
   const [engine, setEngine] = useState('single');
   const [agentCount, setAgentCount] = useState(3);
   const [sampleHash, setSampleHash] = useState('');
@@ -47,6 +48,7 @@ export default function Forecasting() {
   const questionCount = sample?.question_count ?? Number(count);
   const multipleAgents = engine === 'average' || engine === 'revision_average';
   const callCount = questionCount * (multipleAgents ? Number(agentCount) : 1) * (engine === 'revision_average' ? 2 : 1);
+  const isCollaborative = engine === 'collaborative_convergence';
 
   function changeModel(value) {
     setModel(value);
@@ -117,14 +119,31 @@ export default function Forecasting() {
           setEngine(e.target.value);
           if (e.target.value === 'revision_average' && Number(agentCount) < 2) setAgentCount(2);
         }}>
-          <option value="single">Single agent</option><option value="average">Average</option>
+          <option value="single">Single agent</option>
+          <option value="average">Average</option>
           <option value="revision_average">Revision + Average</option>
+          <option value="collaborative_convergence">Collaborative Convergence</option>
         </select></label>
         {multipleAgents && <label>Number of agents<input type="number" min={engine === 'revision_average' ? 2 : 1} max="20" step="1" required
           value={agentCount} disabled={busy} onChange={e => setAgentCount(e.target.value)} /></label>}
         <label>Model<select aria-label="Model" value={model} disabled={busy} onChange={e => changeModel(e.target.value)}>
           {(dataset?.models || [model]).map(m => <option key={m} value={m}>{m.replace('openrouter/', '')}</option>)}
         </select></label>
+        {isCollaborative && (
+          <label>Second agent model
+            <select
+              aria-label="Second agent model"
+              value={secondModel}
+              disabled={busy}
+              onChange={e => setSecondModel(e.target.value)}
+            >
+              <option value="">Same as primary model</option>
+              {(dataset?.models || [model]).map(m => (
+                <option key={m} value={m}>{m.replace('openrouter/', '')}</option>
+              ))}
+            </select>
+          </label>
+        )}
         {supportsReasoning && <label>Reasoning effort<select value={reasoning} disabled={busy} onChange={e => setReasoning(e.target.value)}>
           <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="">Provider default</option>
         </select></label>}
@@ -134,8 +153,8 @@ export default function Forecasting() {
         </select></label>}
         {!sampleHash && <><label>Questions<input type="number" min="1" max={dataset?.question_count || 1471} required value={count}
           disabled={busy} onChange={e => setCount(e.target.value)} /></label>
-        <label>Sample seed<input type="number" min="0" max="2147483647" required value={seed}
-          disabled={busy} onChange={e => setSeed(e.target.value)} /></label></>}
+          <label>Sample seed<input type="number" min="0" max="2147483647" required value={seed}
+            disabled={busy} onChange={e => setSeed(e.target.value)} /></label></>}
       </div>
       <p className="hint">{sampleHash ? 'Reuses the exact saved questions.' : 'The same count and seed reuse the same questions.'}</p>
       {engine === 'average' && <p className="hint">Agents use the same model and settings and answer independently. The final probability is their arithmetic mean. All agents must return valid forecasts.</p>}
