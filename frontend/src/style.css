@@ -247,6 +247,31 @@ body {
   accent-color: #263e64;
 }
 
+.app-page .debate-progress-track {
+  height: 6px;
+  margin: 10px 0 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #dfe6f1;
+}
+
+/* Indeterminate bar: a transform-only animation (compositor-driven) so it stays smooth. */
+.app-page .debate-progress-track::before {
+  content: "";
+  display: block;
+  width: 35%;
+  height: 100%;
+  border-radius: 3px;
+  background: #263e64;
+  animation: debate-progress-slide 1.6s ease-in-out infinite alternate;
+}
+
+@keyframes debate-progress-slide {
+  to {
+    transform: translateX(185.7%);
+  }
+}
+
 .app-page .debate-progress p {
   margin: 0;
   font-size: .85rem;
@@ -269,7 +294,8 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .app-page .debate-progress-spinner {
+  .app-page .debate-progress-spinner,
+  .app-page .debate-progress-track::before {
     animation: none;
   }
 }

@@ -9,6 +9,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import DebateControls from '../DebateControls';
 import DebateTranscript from '../components/DebateTranscript';
+import SaveStatusBanner from '../components/SaveStatusBanner';
 import { AVAILABLE_MODELS } from '../debate';
 
 // Mirrors the backend defaults so the advanced prompt boxes show real text, as the debate room does.
@@ -40,6 +41,8 @@ export default function CollaborativeRoom() {
     const [messages, setMessages] = useState([]);
     const [status, setStatus] = useState('idle'); // idle, running, completed, error
     const [resolution, setResolution] = useState(null);
+    const [saveStatus, setSaveStatus] = useState(null); // 'saved' | 'failed' from the stream's saved event
+    const [turn, setTurn] = useState(null); // { speaker, round } from the stream's status events
     const [error, setError] = useState('');
 
     // Snake_case keys because DebateControls reads them and /debate expects them as-is.
@@ -49,7 +52,9 @@ export default function CollaborativeRoom() {
         agent_a_model: AVAILABLE_MODELS[0].id,
         agent_b_model: AVAILABLE_MODELS[0].id,
         custom_agent_a_prompt: '',
-        custom_agent_b_prompt: ''
+        custom_agent_b_prompt: '',
+        judge_model: AVAILABLE_MODELS[0].id,
+        custom_judge_prompt: COLLABORATION_SUMMARY_PROMPT
     });
 
     async function startCollaboration(e) {
@@ -70,6 +75,8 @@ export default function CollaborativeRoom() {
 
         setMessages([]);
         setResolution(null);
+        setTurn(null);
+        setSaveStatus(null);
         setStatus('running');
         setError('');
 
@@ -84,6 +91,8 @@ export default function CollaborativeRoom() {
                     first_speaker: debateConfig.first_speaker,
                     agent_a_model: debateConfig.agent_a_model,
                     agent_b_model: debateConfig.agent_b_model,
+                    judge_model: debateConfig.judge_model,
+                    custom_judge_prompt: debateConfig.custom_judge_prompt || COLLABORATION_SUMMARY_PROMPT,
                     custom_agent_a_prompt: debateConfig.custom_agent_a_prompt || defaultAgentAPrompt,
                     custom_agent_b_prompt: debateConfig.custom_agent_b_prompt || defaultAgentBPrompt,
                     argument_word_limit: null
@@ -118,6 +127,10 @@ export default function CollaborativeRoom() {
 
                     if (event.type === 'message') {
                         setMessages(prev => [...prev, event]);
+                    } else if (event.type === 'status') {
+                        setTurn({ speaker: event.speaker, round: event.round });
+                    } else if (event.type === 'saved') {
+                        setSaveStatus(event.ok ? 'saved' : 'failed');
                     } else if (event.type === 'done') {
                         setResolution(event.resolution || 'completed');
                         setStatus('completed');
@@ -156,7 +169,7 @@ export default function CollaborativeRoom() {
                     </label>
                 </div>
 
-                {/* Model and Round Selection Controls (Using DebateControls with showJudge={false}) */}
+                {/* Model and Round Selection Controls (Using DebateControls with the summary model and prompt) */}
                 <DebateControls
                     value={debateConfig}
                     onChange={patch => setDebateConfig(val => ({ ...val, ...patch }))}
@@ -164,7 +177,8 @@ export default function CollaborativeRoom() {
                     disabled={status === 'running'}
                     idPrefix="collaborative"
                     showWordLimit={false}
-                    showJudge={false}
+                    judgeLabel="Summary"
+                    judgeDescription="summary"
                     roundsLabel="Maximum Number of Rounds"
                 />
 
@@ -190,6 +204,21 @@ export default function CollaborativeRoom() {
             <div style={{ marginTop: '2rem' }}>
                 {/* Shared with the debate room for the same logo and model label styling */}
                 <DebateTranscript messages={messages} judgeTitle="Summary" />
+                {status === 'running' && (
+                    <section aria-label="Collaboration progress" className="debate-progress">
+                        <div className="debate-progress-heading">
+                            <span className="debate-progress-spinner" aria-hidden="true" />
+                            <strong>{turn?.speaker === 'Judge' ? 'Generating summary…' : 'Agents are collaborating…'}</strong>
+                            {turn && turn.speaker !== 'Judge' && <span className="page-muted">Round {turn.round}</span>}
+                        </div>
+                        {/* Indeterminate: the run ends on consensus, so its length is unknown. */}
+                        <div className="debate-progress-track" role="progressbar" aria-label="Collaboration in progress" />
+                        <p className="page-muted">
+                            {!turn ? 'Starting…' : turn.speaker === 'Judge' ? 'The summary is being written…' : `${turn.speaker} is responding…`}
+                        </p>
+                    </section>
+                )}
+                {status === 'completed' && <SaveStatusBanner status={saveStatus} />}
             </div>
 
             <div className="page-actions" style={{ marginTop: '2rem' }}>

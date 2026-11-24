@@ -805,9 +805,12 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
             (r, label)
             for r in range(1, max_discussion_rounds + 1)
             for label in agent_labels
-        ]
+        ] + [(None, "Judge")]
 
     def instructions(self, request, round_number, speaker, history):
+        if speaker == "Judge":  # the final summary turn
+            prompt = request.custom_judge_prompt
+            return COLLABORATION_SUMMARY_PROMPT if prompt == JUDGE_PROMPT else prompt
         custom_key = f"custom_{speaker.lower().replace(' ', '_')}_prompt"
         base_prompt = (
             getattr(request, custom_key, None)
@@ -844,6 +847,8 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
     def validate(self, content, metadata, speaker, history):
         if not content or not content.strip():
             return False, None, "The model returned an empty response."
+        if speaker == "Judge":  # the summary has no consensus marker
+            return True, None, None
 
         # Check the final non-empty line for the consensus marker
         lines = [
@@ -870,12 +875,12 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
 
         return True, status, None
 
-    def resolution(self, history):
+    def consensus_reached(self, history):
         completed_rounds = sorted(
             list({t["round"] for t in history if t.get("round") and t.get("valid")})
         )
         if not completed_rounds:
-            return None
+            return False
 
         latest_round = completed_rounds[-1]
         round_turns = [
@@ -883,17 +888,23 @@ class CollaborativeFreeFormProtocol(FreeFormProtocol):
         ]
 
         # Both agents MUST respond in the round before evaluating consensus.
-        if len(round_turns) < 2:
-            return None
-
         # Never terminate on Round 1; require at least Round 2+ so agents respond to each other.
-        if latest_round >= 2:
-            statuses = [t.get("selected_option") for t in round_turns]
-            if all(s == "YES" for s in statuses):
-                return {
-                    "type": "done",
-                    "resolution": "collaborative_consensus",
-                    "consensus": True,
-                }
+        return (
+            len(round_turns) == 2
+            and latest_round >= 2
+            and all(t.get("selected_option") == "YES" for t in round_turns)
+        )
 
+    def skip_turn(self, speaker, history):
+        # After consensus, drop the remaining agent turns but still run the Judge summary.
+        return speaker != "Judge" and self.consensus_reached(history)
+
+    def resolution(self, history):
+        # End only after the summary turn has run.
+        if any(t["speaker"] == "Judge" for t in history) and self.consensus_reached(history):
+            return {
+                "type": "done",
+                "resolution": "collaborative_consensus",
+                "consensus": True,
+            }
         return None
