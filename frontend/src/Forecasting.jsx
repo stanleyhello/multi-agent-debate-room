@@ -6,10 +6,15 @@ import { forecastingToken, saveForecastingSession } from './forecastingSession';
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const number = (value, digits = 3) => value == null ? '—' : Number(value).toFixed(digits);
 const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
+const archivedModeLabels = {
+  single_improved: 'Single agent · revised prompt',
+  independent_decomposition: 'Independent decomposition',
+  sequential_decomposition: 'Sequential decomposition',
+};
 const modeLabel = config => config.engine === 'revision_average'
   ? `Revision + Average · ${config.agent_count} agents`
   : config.engine === 'average' || config.engine === 'ensemble'
-    ? `Average · ${config.agent_count ?? 3} agents` : 'Single agent';
+    ? `Average · ${config.agent_count ?? 3} agents` : archivedModeLabels[config.engine] ?? 'Single agent';
 const runStatus = run => run.status === 'completed' && run.summary.invalid_count > 0
   ? 'Finished with invalid forecasts' : run.status;
 const attemptError = attempt => attempt.metadata?.finish_reason === 'length'
