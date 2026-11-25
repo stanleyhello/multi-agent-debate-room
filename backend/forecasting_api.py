@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 import forecasting as f
 import btf3
+import site_session
 from db import forecast_runs
 
 logger = logging.getLogger(__name__)
@@ -158,6 +159,11 @@ def router(complete):
     def postgres_enabled():
         return os.environ.get('FORECASTING_POSTGRES_WRITES') == '1'
 
+    def paid_enabled():
+        if site_session.paid_site_requested():
+            return site_session.paid_site_ready()
+        return os.environ.get('FORECASTING_ALLOW_PAID') == '1'
+
     async def database(request, query, *args):
         pool = getattr(request.app.state, 'pool', None)
         if pool is not None:
@@ -258,7 +264,8 @@ def router(complete):
                 if run['id'] not in local_ids:
                     runs.append(public(run, detail=False, truth=truth))
         return {'samples': list(samples.values()), 'runs': sorted(runs, key=lambda r: r['created_at'], reverse=True),
-                'live_execution_enabled': os.environ.get('FORECASTING_ALLOW_PAID') == '1'}
+                'live_execution_enabled': paid_enabled(),
+                **({'paid_sign_in_required': True} if site_session.paid_site_requested() else {})}
 
     @api.get('/dataset')
     async def dataset():
@@ -347,8 +354,12 @@ def router(complete):
 
     @api.post('/runs/{run_id}/resume', status_code=202)
     async def resume(run_id: str, payload: ResumeRequest, request: Request):
+        if site_session.paid_site_requested():
+            if not paid_enabled():
+                raise HTTPException(503, 'Paid forecasting sign-in is unavailable.')
+            site_session.require(request.headers.get('Authorization', ''))
         run, truth = await read_saved(request, run_id)
-        if os.environ.get('FORECASTING_ALLOW_PAID') != '1':
+        if not paid_enabled():
             raise HTTPException(403, 'Live execution is disabled. Agree experiment settings before enabling paid runs.')
         if run.get('execution_kind') != 'live' or run['sample']['dataset'] not in (f.DATASET, f.BTF_DATASET):
             raise HTTPException(422, 'Demo fixtures cannot be sent to a model provider.')

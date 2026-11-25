@@ -1,5 +1,7 @@
 /** Minimal forecasting experiments; shares MMLU's layout and styles. */
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { forecastingToken, saveForecastingSession } from './forecastingSession';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const number = (value, digits = 3) => value == null ? '—' : Number(value).toFixed(digits);
@@ -14,11 +16,14 @@ const attemptError = attempt => attempt.metadata?.finish_reason === 'length'
   ? `Token limit reached (${attempt.usage?.completion_tokens ?? 'unknown'} output tokens, including thinking). No valid final forecast.`
   : attempt.error || attempt.exception_type || attempt.status;
 
-async function request(path, body) {
+async function request(path, body, token) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${apiUrl}/forecasting${path}`, body === undefined ? {} : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers, body: JSON.stringify(body),
   });
   const data = await response.json();
+  if (response.status === 401) saveForecastingSession();
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Check the pilot settings.');
   return data;
 }
@@ -103,7 +108,9 @@ export default function Forecasting() {
     });
   }
   const runs = overview.runs.filter(r => r.dataset === 'futuresearch-ai/BTF-3');
-  const canStart = overview.live_execution_enabled && dataset?.provider_configured;
+  const requiresSignIn = overview.paid_sign_in_required && !forecastingToken();
+  const paidAvailable = overview.live_execution_enabled && dataset?.provider_configured;
+  const canStart = paidAvailable && !requiresSignIn;
 
   return <section aria-label="Forecasting evaluation">
     <h2 className="evaluation-title">Forecasting</h2>
@@ -166,7 +173,7 @@ export default function Forecasting() {
       <div className="evaluation-actions">
         {!['completed', 'cancelled'].includes(run.status) && <button type="button" disabled={busy || run.status === 'running' || !canStart}
           onClick={() => act(async () => {
-            selectRun(await request(`/runs/${run.id}/resume`, { retry_errors: ['needs_explicit_retry', 'interrupted'].includes(run.status) }));
+            selectRun(await request(`/runs/${run.id}/resume`, { retry_errors: ['needs_explicit_retry', 'interrupted'].includes(run.status) }, forecastingToken()));
             await refresh();
           })}>{run.status === 'running' ? 'Running…' : run.status === 'pending' ? 'Start pilot'
             : run.status === 'paused' ? 'Resume pilot' : 'Resume / retry failed calls'}</button>}
@@ -177,7 +184,8 @@ export default function Forecasting() {
           })}>{run.pause_requested ? 'Pausing after active forecast…' : 'Pause after active forecast'}</button>}
         <a href={`${apiUrl}/forecasting/runs/${run.id}/export`} target="_blank" rel="noreferrer">Export JSON</a>
       </div>
-      {!canStart && <p className="hint">{dataset?.provider_configured ? 'Live execution is disabled on this backend.' : 'The backend needs an OpenRouter API key to run the pilot.'}</p>}
+      {paidAvailable && requiresSignIn && <p className="hint"><Link to="/login?return=forecasting">Sign in to launch paid forecasts</Link></p>}
+      {!paidAvailable && <p className="hint">{dataset?.provider_configured ? 'Live execution is disabled on this backend.' : 'The backend needs an OpenRouter API key to run the pilot.'}</p>}
       <div className="table-scroll"><table><caption>Questions and results</caption><thead><tr><th>Question</th><th>Probability</th><th>Outcome</th><th>Brier</th><th>Status</th></tr></thead>
         <tbody>{run.results.map(item => <tr key={item.item_id}>
           <td><details><summary>{item.question}</summary>
