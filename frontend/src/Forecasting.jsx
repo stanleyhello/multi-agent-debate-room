@@ -1,6 +1,7 @@
 /** Minimal forecasting experiments; shares MMLU's layout and styles. */
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useSavedRunLink } from './useSavedRunLink';
 import { forecastingToken, saveForecastingSession } from './forecastingSession';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
@@ -44,6 +45,7 @@ export default function Forecasting() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const selected = useRef(null);
+  const { linkedRunId, updateRunLink } = useSavedRunLink(run?.id);
   const modelOption = dataset?.model_options?.[model];
   const supportsTemperature = modelOption?.supports_temperature !== false;
   const supportsReasoning = modelOption?.reasoning !== false;
@@ -68,6 +70,9 @@ export default function Forecasting() {
   }
   useEffect(() => { refresh().catch(err => setError(err.message)); }, []);
   useEffect(() => {
+    if (linkedRunId && selected.current !== linkedRunId) void act(() => openRun(linkedRunId));
+  }, [linkedRunId]);
+  useEffect(() => {
     if (run?.status !== 'running') return;
     let disposed = false;
     const timer = setInterval(async () => {
@@ -86,12 +91,20 @@ export default function Forecasting() {
     try { await action(); } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
-  function selectRun(saved) { selected.current = saved.id; setRun(saved); }
+  function selectRun(saved) {
+    selected.current = saved.id;
+    setRun(saved);
+    updateRunLink(saved.id);
+  }
   async function openRun(id) {
     selected.current = id;
-    if (!id) { setRun(null); return; }
+    if (!id) {
+      setRun(null);
+      updateRunLink(null);
+      return;
+    }
     const saved = await request(`/runs/${id}`);
-    if (selected.current === id) setRun(saved);
+    if (selected.current === id) selectRun(saved);
   }
   async function prepare(event) {
     event.preventDefault();
@@ -165,7 +178,7 @@ export default function Forecasting() {
       </select></label>
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Refresh</button>
     </div>
-    {run && <article>
+    {run && <article id="saved-run">
       <p className="status">{runStatus(run)} · {modeLabel(run.configuration)} · {run.question_count} questions · {run.configuration.model.replace('openrouter/', '')}</p>
       <p className="hint">{run.configuration.reasoning_effort || 'No'} reasoning effort · {run.configuration.max_tokens} max output tokens{run.provider_routing && ` · ${run.provider_routing.order.join(', ')} · fallback disabled`}</p>
       <p><strong>Brier: {number(run.summary.mean_brier_completed)}</strong> · Completed: {percent(run.summary.completion_rate)} · Invalid: {run.summary.invalid_count} · Calls: {run.summary.model_call_attempts} · Known cost: ${number(run.summary.known_cost_usd, 4)}{run.summary.cost_missing_calls > 0 && ` (${run.summary.cost_missing_calls} calls missing cost)`}</p>

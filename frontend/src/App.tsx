@@ -25,6 +25,7 @@ import DebateRoomEnhanced from './pages/EnhancedDebateRoom/DebateRoomEnhanced';
 import DebateAnalysis from './pages/EnhancedDebateRoom/DebateAnalysis';
 import Findings from './pages/Findings';
 import DebateArchive, { DebateArchiveDetail } from './pages/DebateArchive';
+import ArchiveBatchDetails from './pages/ArchiveBatchDetails';
 import FAQ from './pages/FAQ';
 import Contact from './pages/Contact';
 import DebateRoom from './pages/DebateRoom-02-Eave';
@@ -78,6 +79,7 @@ function App() {
           <Route path="findings" element={<Findings />} />
           <Route path="debate-archive" element={<DebateArchive />} />
           <Route path="debate-archive/:runId" element={<DebateArchiveDetail />} />
+          <Route path="debate-archive/:format/:runId" element={<ArchiveBatchDetails />} />
           <Route path="testimonials" element={<LegacyRouteRedirect />} />
           <Route path="faq" element={<FAQ />} />
           <Route path="contact" element={<Contact />} />
