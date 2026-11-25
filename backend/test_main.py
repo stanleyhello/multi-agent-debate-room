@@ -117,6 +117,8 @@ class DebateTest(unittest.TestCase):
         self.assertIn('B1', a_call['transcript'])
         judge = completion.call_args_list[-1].kwargs
         self.assertNotIn('at most 50 words', judge['instructions'])
+        self.assertIn('plain text', a_call['instructions'])
+        self.assertIn("Verdict: Agent A", judge['instructions'])
         for text in ('Free transit?', 'A1', 'B1', 'A2', 'B2'):
             self.assertIn(text, judge['transcript'])
 

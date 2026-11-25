@@ -433,7 +433,7 @@ async def run_debate(request: DebateRequest):
                 persistence_ok = bool(judgment_saved) and persistence_ok
             if item.pop("request", None) is not None:
                 chunk = event(**{"kind": item.pop("type"), **item})
-            if chunk == event("done"):
+            if item.get("type") == "done":  # also matches done events carrying a resolution
                 saved = await debates.finish_run(
                     pool, run_id, "completed" if persistence_ok else "failed"
                 )
