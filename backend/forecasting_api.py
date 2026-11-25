@@ -5,13 +5,17 @@ import logging
 import os
 from pathlib import Path
 import re
+from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
+import asyncpg
+
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 import forecasting as f
 import btf3
+from db import forecast_runs
 
 logger = logging.getLogger(__name__)
 
@@ -110,19 +114,22 @@ def router(complete):
     def truth_for(run):
         return load(sample_path(run['sample']['manifest_hash'], 'truth.json'))
 
-    def public(run, detail=True):
-        scoring = f.score(run, truth_for(run))
+    def public(run, detail=True, *, truth=None):
+        scoring = f.score(run, truth if truth is not None else truth_for(run))
         status = run['status']
-        if run['id'] in tasks:
-            status = 'running'
-        elif status == 'running':
-            status = 'interrupted'
+        if run.get('storage') != 'postgres':
+            if run['id'] in tasks:
+                status = 'running'
+            elif status == 'running':
+                status = 'interrupted'
         output = {k: run[k] for k in ('id', 'created_at', 'configuration', 'protocol')}
         output.update({k: run[k] for k in ('model_provenance', 'provider_routing') if k in run})
         output.update(status=status, execution_kind=run.get('execution_kind', 'live'),
                       manifest_hash=run['sample']['manifest_hash'], split=run['sample']['split'],
                       question_count=len(run['sample']['items']), dataset=run['sample']['dataset'],
                       summary={k: v for k, v in scoring.items() if k != 'rows'})
+        if run.get('storage') == 'postgres':
+            output.update(storage='postgres', pause_requested=run['pause_requested'])
         if detail:
             scores = {r['item_id']: r for r in scoring['rows']}
             output['results'] = [{**f.public_item(item), **run['results'].get(item['item_id'], {}),
@@ -148,18 +155,109 @@ def router(complete):
         finally:
             handle.close()
 
+    def postgres_enabled():
+        return os.environ.get('FORECASTING_POSTGRES_WRITES') == '1'
+
+    async def database(request, query, *args):
+        pool = getattr(request.app.state, 'pool', None)
+        if pool is not None:
+            try:
+                async with asyncio.timeout(10):
+                    async with pool.acquire() as conn:
+                        return await query(conn, *args)
+            except (asyncpg.PostgresError, OSError, TimeoutError) as error:
+                logger.warning('Forecasting database operation failed (%s).', type(error).__name__)
+        raise HTTPException(503, 'Forecasting database storage is unavailable.')
+
+    async def read_saved(request, run_id):
+        path = run_path(run_id)
+        if path.exists():
+            run = load(path)
+            return run, truth_for(run)
+        if postgres_enabled():
+            saved = await database(request, forecast_runs.get, run_id)
+            if saved is not None:
+                return saved
+        raise HTTPException(404, 'Forecasting record not found.')
+
+    async def prepare_saved(request, run, truth):
+        if postgres_enabled():
+            try:
+                await database(request, forecast_runs.create, run, truth)
+            except ValueError as error:
+                raise HTTPException(409, str(error)) from None
+            return {**run, 'storage': 'postgres', 'pause_requested': False}
+        save_sample(run['sample'], truth)
+        f.write(run_path(run['id']), run)
+        return run
+
+    async def claim(request, run_id):
+        worker = forecast_runs.Worker(request.app.state.pool, run_id, uuid4().hex)
+        try:
+            async with asyncio.timeout(10):
+                claimed = await worker.claim()
+        except (asyncpg.PostgresError, OSError, TimeoutError):
+            raise HTTPException(503, 'Could not start the PostgreSQL run.') from None
+        if not claimed:
+            raise HTTPException(409, 'Run is completed, cancelled or already running.')
+        return worker
+
+    async def work_postgres(worker, run, truth, provider, retry_errors=False):
+        owner_task = asyncio.current_task()
+
+        async def heartbeat():
+            try:
+                while True:
+                    await asyncio.sleep(forecast_runs.LEASE_SECONDS / 4)
+                    await worker.renew()
+            except asyncio.CancelledError:
+                raise
+            except Exception as error:
+                logger.warning('Forecasting lease renewal stopped (%s).', type(error).__name__)
+                owner_task.cancel()
+
+        async def save(current, **changes):
+            return await worker.save(current, truth=truth, **changes)
+
+        lease_task = asyncio.create_task(heartbeat())
+        try:
+            return await f.execute_run(run, provider, save, retry_errors, pause_requested=worker.paused)
+        except asyncio.CancelledError:
+            run['status'] = 'interrupted'
+            raise
+        except Exception as error:
+            run['status'] = 'interrupted'
+            logger.warning('PostgreSQL forecasting worker stopped (%s).', type(error).__name__)
+            return run
+        finally:
+            lease_task.cancel()
+            await asyncio.gather(lease_task, return_exceptions=True)
+            try:
+                await worker.save(run, finish=True)
+            except Exception as error:
+                logger.warning('Forecasting lease will expire after finalization failed (%s).', type(error).__name__)
+
+    def sample_summary(sample):
+        return {'manifest_hash': sample['manifest_hash'], 'dataset': sample['dataset'],
+                'revision': sample['revision'], 'split': sample['split'], 'seed': sample['seed'],
+                'question_count': len(sample['items']), 'models': sorted({m['model'] for m in sample['models']}),
+                'evidence_condition': sample['items'][0]['evidence_condition']}
+
     @api.get('')
-    async def overview():
-        samples = []
+    async def overview(request: Request):
+        samples = {}
         for path in (root() / 'samples').glob('*/manifest.json'):
             sample = f.read(path)
-            samples.append({'manifest_hash': sample['manifest_hash'], 'dataset': sample['dataset'],
-                            'revision': sample['revision'], 'split': sample['split'], 'seed': sample['seed'],
-                            'question_count': len(sample['items']),
-                            'models': sorted({m['model'] for m in sample['models']}),
-                            'evidence_condition': sample['items'][0]['evidence_condition']})
+            samples[sample['manifest_hash']] = sample_summary(sample)
         runs = [public(f.read(path), detail=False) for path in (root() / 'runs').glob('*.json')]
-        return {'samples': samples, 'runs': sorted(runs, key=lambda r: r['created_at'], reverse=True),
+        if postgres_enabled():
+            local_ids = {r['id'] for r in runs}
+            for run, truth in await database(request, forecast_runs.list_saved):
+                sample = run['sample']
+                samples.setdefault(sample['manifest_hash'], sample_summary(sample))
+                if run['id'] not in local_ids:
+                    runs.append(public(run, detail=False, truth=truth))
+        return {'samples': list(samples.values()), 'runs': sorted(runs, key=lambda r: r['created_at'], reverse=True),
                 'live_execution_enabled': os.environ.get('FORECASTING_ALLOW_PAID') == '1'}
 
     @api.get('/dataset')
@@ -175,22 +273,20 @@ def router(complete):
                 'provider_configured': bool(os.environ.get('OPENROUTER_API_KEY', '').strip())}
 
     @api.post('/pilot', status_code=201)
-    async def pilot(request: PilotRequest):
+    async def pilot(payload: PilotRequest, request: Request):
         bundle = load(root() / 'btf3' / 'questions.json')
         try:
-            if request.configuration.get('engine') not in ('single', 'average', 'revision_average'):
+            if payload.configuration.get('engine') not in ('single', 'average', 'revision_average'):
                 raise ValueError('Choose single-agent, average or revision + average mode.')
-            sample = btf3.sample(bundle, request.count, request.seed)
+            sample = btf3.sample(bundle, payload.count, payload.seed)
             all_truth = load(root() / 'btf3' / 'truth.json')
             truth = {item['item_id']: all_truth[item['item_id']] for item in sample['items']}
-            run = f.create_run(sample, request.configuration)
+            run = f.create_run(sample, payload.configuration)
             f.score(run, truth)
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, 'Check question count, seed, model and generation settings.')
-        save_sample(sample, truth)
         run['execution_kind'] = 'live'
-        f.write(run_path(run['id']), run)
-        return public(run)
+        return public(await prepare_saved(request, run, truth), truth=truth)
 
     @api.post('/samples', status_code=201)
     async def import_sample(request: ImportRequest):
@@ -208,40 +304,50 @@ def router(complete):
         return {'manifest_hash': sample['manifest_hash']}
 
     @api.post('/runs', status_code=201)
-    async def prepare(request: PrepareRequest):
-        sample = load(sample_path(request.manifest_hash))
+    async def prepare(payload: PrepareRequest, request: Request):
+        path = sample_path(payload.manifest_hash)
+        if path.exists():
+            sample, truth = load(path), load(path.with_name('truth.json'))
+        else:
+            saved = await database(request, forecast_runs.get_sample, payload.manifest_hash) if postgres_enabled() else None
+            if saved is None:
+                raise HTTPException(404, 'Forecasting record not found.')
+            sample, truth = saved
         if sample['dataset'] not in (f.DATASET, f.BTF_DATASET):
             raise HTTPException(422, 'Demo samples cannot prepare paid research runs.')
         try:
-            run = f.create_run(sample, request.configuration)
+            run = f.create_run(sample, payload.configuration)
+            f.score(run, truth)
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, 'Check model, engine, generation settings and manifest eligibility.')
         run['execution_kind'] = 'live'
-        f.write(run_path(run['id']), run)
-        return public(run)
+        return public(await prepare_saved(request, run, truth), truth=truth)
 
     @api.post('/demo', status_code=201)
-    async def demo():
+    async def demo(request: Request):
         sample, truth = demo_sample()
-        save_sample(sample, truth)
         runs = []
         for engine in ('single', 'ensemble'):
             run = f.create_run(sample, {'model': sample['models'][0]['model'], 'engine': engine,
                                        'temperature': 0, 'max_tokens': 1024, 'reasoning_effort': None})
             run['execution_kind'] = 'demo'
-            path = run_path(run['id'])
-            f.write(path, run)
-            runs.append(public(await f.execute(path, demo_complete)))
+            run = await prepare_saved(request, run, truth)
+            if run.get('storage') == 'postgres':
+                worker = await claim(request, run['id'])
+                run = await work_postgres(worker, run, truth, demo_complete)
+            else:
+                run = await f.execute(run_path(run['id']), demo_complete)
+            runs.append(public(run, truth=truth))
         return {'baseline': runs[0], 'ensemble': runs[1]}
 
     @api.get('/runs/{run_id}')
-    async def detail(run_id: str):
-        return public(load(run_path(run_id)))
+    async def detail(run_id: str, request: Request):
+        run, truth = await read_saved(request, run_id)
+        return public(run, truth=truth)
 
     @api.post('/runs/{run_id}/resume', status_code=202)
-    async def resume(run_id: str, request: ResumeRequest):
-        path = run_path(run_id)
-        run = load(path)
+    async def resume(run_id: str, payload: ResumeRequest, request: Request):
+        run, truth = await read_saved(request, run_id)
         if os.environ.get('FORECASTING_ALLOW_PAID') != '1':
             raise HTTPException(403, 'Live execution is disabled. Agree experiment settings before enabling paid runs.')
         if run.get('execution_kind') != 'live' or run['sample']['dataset'] not in (f.DATASET, f.BTF_DATASET):
@@ -252,30 +358,47 @@ def router(complete):
         if not key or key.startswith('put_your_'):
             raise HTTPException(503, 'Required provider key is not configured in the backend environment.')
 
-        async def work():
-            try:
-                await f.execute(path, complete, request.retry_errors)
-            except Exception as error:
-                # No raw exception text: provider exceptions may contain credentials.
-                # execute owns checkpoints and the file lock. Preserve saved state.
-                logger.warning('Forecasting worker stopped: %s', type(error).__name__)
-            finally:
-                tasks.pop(run_id, None)
-        tasks[run_id] = asyncio.create_task(work())
-        return public(run)
+        if run.get('storage') == 'postgres':
+            worker = await claim(request, run_id)
+            # Reload after claiming so resumption cannot use a stale copy of earlier attempts.
+            run, truth = await database(request, forecast_runs.get, run_id)
+            db_tasks = getattr(request.app.state, 'forecast_database_tasks', None)
+            if db_tasks is None:
+                db_tasks = request.app.state.forecast_database_tasks = set()
+            task = asyncio.create_task(work_postgres(worker, run, truth, complete, payload.retry_errors))
+            db_tasks.add(task)
+            task.add_done_callback(db_tasks.discard)
+        else:
+            async def work():
+                try:
+                    await f.execute(run_path(run_id), complete, payload.retry_errors)
+                except Exception as error:
+                    logger.warning('Forecasting worker stopped (%s).', type(error).__name__)
+                finally:
+                    tasks.pop(run_id, None)
+            tasks[run_id] = asyncio.create_task(work())
+        return public(run, truth=truth)
+
+    @api.post('/runs/{run_id}/pause', status_code=202)
+    async def pause(run_id: str, request: Request):
+        run, _ = await read_saved(request, run_id)
+        if run.get('storage') != 'postgres' or not await database(request, forecast_runs.request_pause, run_id):
+            raise HTTPException(409, 'Only a running PostgreSQL forecast can pause.')
+        return {'message': 'Pause requested. The active forecast call will finish and save first.'}
 
     @api.get('/runs/{run_id}/comparison')
-    async def comparison(run_id: str, baseline_id: str):
-        run = load(run_path(run_id))
-        baseline = load(run_path(baseline_id))
+    async def comparison(run_id: str, baseline_id: str, request: Request):
+        run, truth = await read_saved(request, run_id)
+        baseline, _ = await read_saved(request, baseline_id)
         try:
-            return f.compare(baseline, run, truth_for(run))
+            return f.compare(baseline, run, truth)
         except (ValueError, KeyError, TypeError):
             raise HTTPException(422, 'Select a single-agent baseline on the identical frozen manifest.')
 
     @api.get('/runs/{run_id}/export')
-    async def export(run_id: str):
-        return JSONResponse(public(load(run_path(run_id))), headers={
+    async def export(run_id: str, request: Request):
+        run, truth = await read_saved(request, run_id)
+        return JSONResponse(public(run, truth=truth), headers={
             'Content-Disposition': f'attachment; filename="forecasting-{run_id}.json"'})
 
     return api

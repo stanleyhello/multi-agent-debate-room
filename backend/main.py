@@ -108,11 +108,12 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        mmlu_tasks = tuple(getattr(app.state, "mmlu_database_tasks", ()))
-        for task in mmlu_tasks:
+        database_tasks = (*getattr(app.state, "mmlu_database_tasks", ()),
+                          *getattr(app.state, "forecast_database_tasks", ()))
+        for task in database_tasks:
             task.cancel()
-        if mmlu_tasks:
-            await asyncio.gather(*mmlu_tasks, return_exceptions=True)
+        if database_tasks:
+            await asyncio.gather(*database_tasks, return_exceptions=True)
         if app.state.pool:
             await app.state.pool.close()
 
