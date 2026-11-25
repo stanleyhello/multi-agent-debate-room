@@ -173,7 +173,7 @@ async def read_records(conn, row, live=False):
     run = read_header(row)
     run_id = run["id"]
     questions = []
-    results, prompts = {}, {}
+    results, prompts, archived_turns = {}, {}, {}
     items = await conn.fetch("""
         SELECT q.source_question_id, q.question_text, q.subject, q.options, q.correct_option,
                q.metadata AS question_metadata, r.status, r.selected_option, r.correct, r.metadata
@@ -193,6 +193,8 @@ async def read_records(conn, row, live=False):
                 "selected_option": item["selected_option"], "correct": item["correct"],
             }
         prompts[key] = item["metadata"]["prompt"]
+        if run.get("archive_only") and "archived_turns" in item["metadata"]:
+            archived_turns[key] = item["metadata"]["archived_turns"]
     attempts, votes, debates = [], defaultdict(list), defaultdict(list)
     rows = await conn.fetch("""
         SELECT a.response_text, a.metadata, a.request_payload
@@ -217,5 +219,7 @@ async def read_records(conn, row, live=False):
     if run["mode"] == "voting":
         run["votes"] = dict(votes)
     elif live and run["mode"] != "single":
-        run["debates"] = dict(debates)
+        # Judge-only reruns reuse argument transcripts from an earlier run. Keep
+        # those displayed turns separate from the calls this run actually made.
+        run["debates"] = {**debates, **archived_turns}
     return run
