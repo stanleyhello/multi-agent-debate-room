@@ -168,7 +168,13 @@ export default function Forecasting() {
           onClick={() => act(async () => {
             selectRun(await request(`/runs/${run.id}/resume`, { retry_errors: ['needs_explicit_retry', 'interrupted'].includes(run.status) }));
             await refresh();
-          })}>{run.status === 'running' ? 'Running…' : run.status === 'pending' ? 'Start pilot' : 'Resume / retry failed calls'}</button>}
+          })}>{run.status === 'running' ? 'Running…' : run.status === 'pending' ? 'Start pilot'
+            : run.status === 'paused' ? 'Resume pilot' : 'Resume / retry failed calls'}</button>}
+        {run.storage === 'postgres' && run.status === 'running' &&
+          <button type="button" disabled={busy || run.pause_requested} onClick={() => act(async () => {
+            await request(`/runs/${run.id}/pause`, {});
+            await openRun(run.id);
+          })}>{run.pause_requested ? 'Pausing after active forecast…' : 'Pause after active forecast'}</button>}
         <a href={`${apiUrl}/forecasting/runs/${run.id}/export`} target="_blank" rel="noreferrer">Export JSON</a>
       </div>
       {!canStart && <p className="hint">{dataset?.provider_configured ? 'Live execution is disabled on this backend.' : 'The backend needs an OpenRouter API key to run the pilot.'}</p>}

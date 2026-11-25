@@ -289,108 +289,120 @@ def input_hash(run):
 
 
 async def execute(path, complete, retry_errors=False):
-    """Sequential resumable calls using main.complete's existing provider interface.
-
-    Persist intent BEFORE calls. An interrupted in-flight call is ambiguous and
-    requires explicit retry_errors; completed/invalid calls are never repeated.
-    """
+    """Run forecasting with the existing filesystem backend."""
     path = Path(path)
     handle = lock(path.with_suffix('.lock'))
+
+    async def save(run, **_):
+        write(path, run)
+
     try:
-        run = read(path)
-        if run['status'] == 'cancelled':
-            raise ValueError('This run was cancelled; prepare a new run to make further calls.')
-        validate_manifest(run['sample'])
-        if run['input_hash'] != input_hash(run):
-            raise ValueError('Run inputs changed.')
-        config = run['configuration']
-        # Preserve the original three-agent ensemble artifacts and their hashes.
-        revision = config['engine'] == 'revision_average'
-        count = config['agent_count'] if config['engine'] in ('average', 'revision_average') else 3 if config['engine'] == 'ensemble' else 1
-        run['status'] = 'running'
-        write(path, run)
-        for item in run['sample']['items']:
-            key = item['item_id']
-            if key in run['results']:
-                continue
-            initial, revised = [], []
-            for stage in (('initial', 'revision') if revision else ('initial',)):
-                for agent in range(count):
-                    previous = [a for a in run['attempts'] if a['item_id'] == key and a['agent'] == agent
-                                and a.get('stage', 'initial') == stage]
-                    if previous and previous[-1]['status'] in ('answered', 'invalid'):
-                        continue
-                    if previous and not retry_errors:
-                        run['status'] = 'needs_explicit_retry'
-                        write(path, run)
-                        return run
-                    request = {'model': config['model'],
-                               'instructions': run['revision_instructions'] if stage == 'revision' else run['instructions'],
-                               'transcript': revision_prompt(item, initial, agent) if stage == 'revision' else prompt(item),
-                               'include_metadata': True,
-                               'max_tokens': config['max_tokens'],
-                               'num_retries': 0, 'timeout': 600}
-                    if config['temperature'] is not None:
-                        request['temperature'] = config['temperature']
-                    if config['reasoning_effort'] is not None:
-                        request['reasoning_effort'] = config['reasoning_effort']
-                    if run.get('provider_routing'):
-                        request['extra_body'] = {'provider': run['provider_routing']}
-                    attempt = {'item_id': key, 'agent': agent, 'attempt_number': len(previous) + 1,
-                               'status': 'in_flight', 'started_at': now(), 'request': request,
-                               'usage': {}, 'metadata': {}}
-                    if revision:
-                        attempt['stage'] = stage
-                    run['attempts'].append(attempt)
-                    write(path, run)
-                    start = time.perf_counter()
-                    try:
-                        content, usage, metadata = await complete(**request)
-                    except Exception as error:
-                        # Exception strings can contain request headers/keys: retain only type.
-                        attempt.update(status='error', exception_type=type(error).__name__)
-                    else:
-                        attempt.update(response=content, usage=usage, metadata=metadata)
-                        try:
-                            p, explanation = decode(content, digest(public_item(item)), metadata.get('finish_reason'))
-                            attempt.update(status='answered', probability=p, explanation=explanation)
-                        except (ValueError, TypeError, OverflowError):
-                            attempt.update(status='invalid', error='Invalid JSON probability, item reference, explanation or completion.')
-                    attempt['latency_ms'] = round((time.perf_counter() - start) * 1000)
-                    write(path, run)
-                    if attempt['status'] == 'error':
-                        run['status'] = 'needs_explicit_retry'
-                        write(path, run)
-                        return run
-                latest = [next(a for a in reversed(run['attempts']) if a['item_id'] == key and a['agent'] == agent
-                               and a.get('stage', 'initial') == stage) for agent in range(count)]
-                if stage == 'initial':
-                    initial = latest
-                else:
-                    revised = latest
-                if not all(a['status'] == 'answered' for a in latest):
-                    break  # No revision over missing/invalid initial forecasts.
-            final = revised if revision else initial
-            valid = len(final) == count and all(a['status'] == 'answered' for a in final)
-            run['results'][key] = {'status': 'answered' if valid else 'invalid',
-                                   'probability': average([a['probability'] for a in final]) if valid else None,
-                                   'initial_forecasts': [a.get('probability') for a in initial],
-                                   'explanation': [a.get('explanation') for a in final],
-                                   'stop_reason': 'all_agents_completed' if valid else 'invalid_member_no_partial_mean'}
-            if revision:
-                run['results'][key].update(
-                    initial_explanations=[a.get('explanation') for a in initial],
-                    initial_mean=average([a['probability'] for a in initial])
-                    if all(a['status'] == 'answered' for a in initial) else None,
-                    revised_forecasts=[a.get('probability') for a in revised])
-                if not revised:
-                    run['results'][key]['stop_reason'] = 'revision_skipped_invalid_initial'
-            write(path, run)
-        run['status'] = 'completed'
-        write(path, run)
-        return run
+        return await execute_run(read(path), complete, save, retry_errors)
     finally:
         handle.close()
+
+
+async def execute_run(run, complete, save, retry_errors=False, *, pause_requested=None):
+    """Resume forecasting from durable attempt records, using either storage backend."""
+    if run['status'] == 'cancelled':
+        raise ValueError('This run was cancelled; prepare a new run to make further calls.')
+    validate_manifest(run['sample'])
+    if run['input_hash'] != input_hash(run):
+        raise ValueError('Run inputs changed.')
+    config = run['configuration']
+    # Preserve the original three-agent ensemble artifacts and their hashes.
+    revision = config['engine'] == 'revision_average'
+    count = config['agent_count'] if config['engine'] in ('average', 'revision_average') else 3 if config['engine'] == 'ensemble' else 1
+    run['status'] = 'running'
+    await save(run)
+    for item in run['sample']['items']:
+        key = item['item_id']
+        if key in run['results']:
+            continue
+        initial, revised = [], []
+        for stage in (('initial', 'revision') if revision else ('initial',)):
+            for agent in range(count):
+                previous = [a for a in run['attempts'] if a['item_id'] == key and a['agent'] == agent
+                            and a.get('stage', 'initial') == stage]
+                if previous and previous[-1]['status'] in ('answered', 'invalid'):
+                    continue
+                if pause_requested is not None and await pause_requested():
+                    run['status'] = 'paused'
+                    await save(run)
+                    return run
+                if previous and not retry_errors:
+                    run['status'] = 'needs_explicit_retry'
+                    await save(run)
+                    return run
+                request = {'model': config['model'],
+                           'instructions': run['revision_instructions'] if stage == 'revision' else run['instructions'],
+                           'transcript': revision_prompt(item, initial, agent) if stage == 'revision' else prompt(item),
+                           'include_metadata': True,
+                           'max_tokens': config['max_tokens'],
+                           'num_retries': 0, 'timeout': 600}
+                if config['temperature'] is not None:
+                    request['temperature'] = config['temperature']
+                if config['reasoning_effort'] is not None:
+                    request['reasoning_effort'] = config['reasoning_effort']
+                if run.get('provider_routing'):
+                    request['extra_body'] = {'provider': run['provider_routing']}
+                attempt = {'item_id': key, 'agent': agent, 'attempt_number': len(previous) + 1,
+                           'status': 'in_flight', 'started_at': now(), 'request': request,
+                           'usage': {}, 'metadata': {}}
+                if revision:
+                    attempt['stage'] = stage
+                run['attempts'].append(attempt)
+                if await save(run, attempt=attempt) is False:
+                    run['attempts'].pop()
+                    run['status'] = 'paused'
+                    await save(run)
+                    return run
+                start = time.perf_counter()
+                try:
+                    content, usage, metadata = await complete(**request)
+                except Exception as error:
+                    # Exception strings can contain request headers/keys: retain only type.
+                    attempt.update(status='error', exception_type=type(error).__name__)
+                else:
+                    attempt.update(response=content, usage=usage, metadata=metadata)
+                    try:
+                        p, explanation = decode(content, digest(public_item(item)), metadata.get('finish_reason'))
+                        attempt.update(status='answered', probability=p, explanation=explanation)
+                    except (ValueError, TypeError, OverflowError):
+                        attempt.update(status='invalid', error='Invalid JSON probability, item reference, explanation or completion.')
+                attempt['latency_ms'] = round((time.perf_counter() - start) * 1000)
+                await save(run, attempt=attempt)
+                if attempt['status'] == 'error':
+                    run['status'] = 'needs_explicit_retry'
+                    await save(run)
+                    return run
+            latest = [next(a for a in reversed(run['attempts']) if a['item_id'] == key and a['agent'] == agent
+                           and a.get('stage', 'initial') == stage) for agent in range(count)]
+            if stage == 'initial':
+                initial = latest
+            else:
+                revised = latest
+            if not all(a['status'] == 'answered' for a in latest):
+                break  # No revision over missing/invalid initial forecasts.
+        final = revised if revision else initial
+        valid = len(final) == count and all(a['status'] == 'answered' for a in final)
+        run['results'][key] = {'status': 'answered' if valid else 'invalid',
+                               'probability': average([a['probability'] for a in final]) if valid else None,
+                               'initial_forecasts': [a.get('probability') for a in initial],
+                               'explanation': [a.get('explanation') for a in final],
+                               'stop_reason': 'all_agents_completed' if valid else 'invalid_member_no_partial_mean'}
+        if revision:
+            run['results'][key].update(
+                initial_explanations=[a.get('explanation') for a in initial],
+                initial_mean=average([a['probability'] for a in initial])
+                if all(a['status'] == 'answered' for a in initial) else None,
+                revised_forecasts=[a.get('probability') for a in revised])
+            if not revised:
+                run['results'][key]['stop_reason'] = 'revision_skipped_invalid_initial'
+        await save(run, item_id=key)
+    run['status'] = 'completed'
+    await save(run)
+    return run
 
 
 def score(run, truth):

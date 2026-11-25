@@ -105,9 +105,17 @@ async def lifespan(app: FastAPI):
                 "Could not create database pool (%s); database endpoints will return 503.",
                 type(error).__name__,
             )
-    yield
-    if app.state.pool:
-        await app.state.pool.close()
+    try:
+        yield
+    finally:
+        database_tasks = (*getattr(app.state, "mmlu_database_tasks", ()),
+                          *getattr(app.state, "forecast_database_tasks", ()))
+        for task in database_tasks:
+            task.cancel()
+        if database_tasks:
+            await asyncio.gather(*database_tasks, return_exceptions=True)
+        if app.state.pool:
+            await app.state.pool.close()
 
 
 async def get_conn(request: Request):
