@@ -301,6 +301,10 @@ class EvaluationRequest(BaseModel):
         return self
 
 
+class EvaluationResumeRequest(BaseModel):
+    retry_uncertain: bool = False
+
+
 class BalancedEvaluationRequest(EvaluationRequest):
     count: int = Field(default=50, ge=1, le=50, strict=True)
 
@@ -476,7 +480,7 @@ def safe_error(error):
     return "Model request failed. Check model availability and connection, then resume."
 
 
-async def request_question(run, question, complete, record_retry=None):
+async def request_question(run, question, complete, record_retry=None, before_attempt=None):
     started = time.perf_counter()
     result = {"question_id": question["question_id"], "started_at": now(), "status": "error",
               "selected_option": None, "correct": None if is_unscored(run) else False, "usage": {}, "response": ""}
@@ -485,16 +489,21 @@ async def request_question(run, question, complete, record_retry=None):
         output_settings = answer_settings(run['configuration']['model'], LETTERS[:len(question['options'])]) if structured else {}
         if structured:
             result['output_settings'] = output_settings
+        call = dict(
+            model=run["configuration"]["model"], instructions=run["instructions"],
+            transcript=run["prompts"][str(question["question_id"])],
+            temperature=run["configuration"]["temperature"],
+            max_tokens=run["configuration"]["max_tokens"], include_metadata=True,
+            num_retries=0, timeout=run.get("request_settings", {}).get("timeout", 180),
+            **output_settings,
+        )
         for attempt in range(3):
+            if before_attempt is not None:
+                result["started_at"] = now()
+                await before_attempt(call)
+                started = time.perf_counter()
             try:
-                content, usage, metadata = await complete(
-                    model=run["configuration"]["model"], instructions=run["instructions"],
-                    transcript=run["prompts"][str(question["question_id"])],
-                    temperature=run["configuration"]["temperature"],
-                    max_tokens=run["configuration"]["max_tokens"], include_metadata=True,
-                    num_retries=0, timeout=run.get("request_settings", {}).get("timeout", 180),
-                    **output_settings,
-                )
+                content, usage, metadata = await complete(**call)
                 break
             except Exception as error:
                 code = getattr(error, "status_code", None)
@@ -504,8 +513,6 @@ async def request_question(run, question, complete, record_retry=None):
                 if record_retry is not None:
                     await record_retry({**result, "error": safe_error(error), "error_details": error_details(error),
                                         "latency_ms": round((time.perf_counter() - started) * 1000)})
-                    started = time.perf_counter()
-                    result["started_at"] = now()
                 headers = getattr(getattr(error, "response", None), "headers", {})
                 delay = 2 ** (attempt + 1)
                 retry_after = headers.get("retry-after")
@@ -554,7 +561,7 @@ async def request_question(run, question, complete, record_retry=None):
     return result
 
 
-async def request_voting(run, question, complete, save, *, persist=None, should_pause=None):
+async def request_voting(run, question, complete, save, *, persist=None, begin=None):
     """Reuse single-agent prompting/parsing, checkpointing each independent vote.
 
     Voters are sequential within a question so question concurrency also bounds
@@ -563,15 +570,24 @@ async def request_voting(run, question, complete, save, *, persist=None, should_
     qid = str(question['question_id'])
     votes = run.setdefault('votes', {}).setdefault(qid, [])
     for index in range(len(votes), run['configuration']['agent_count']):
-        if should_pause is not None and await should_pause():
-            return None
         agent = index + 1
         model = run['configuration']['model']
 
-        async def record_retry(attempt):
-            await persist({**attempt, "agent_index": agent, "model": model})
+        async def begin_vote(call):
+            await begin(call, agent_index=agent)
 
-        vote = await request_question(run, question, complete, record_retry=record_retry if persist else None)
+        async def record_retry(attempt):
+            entry = {**attempt, "agent_index": agent, "model": model}
+            await persist(entry)
+            run["attempts"].append(entry)
+
+        try:
+            vote = await request_question(
+                run, question, complete, record_retry=record_retry if persist else None,
+                before_attempt=begin_vote if begin else None,
+            )
+        except mmlu_runs.PauseRequested:
+            return None
         vote.update(agent_index=agent, model=model)
         if persist is not None:
             await persist(vote, checkpoint={"next_voter": agent + 1} if vote["status"] != "error" else None)
@@ -604,7 +620,7 @@ async def request_voting(run, question, complete, save, *, persist=None, should_
             'latency_ms': sum(v['latency_ms'] for v in votes)}
 
 
-async def request_debate(run, question, complete, save, *, persist=None):
+async def request_debate(run, question, complete, save, *, persist=None, begin=None):
     """Adapt the shared Debate Room engine to a persisted, scored question."""
     qid = str(question['question_id'])
     history = run.setdefault('debates', {}).get(qid, [])
@@ -617,6 +633,9 @@ async def request_debate(run, question, complete, save, *, persist=None):
     def record_attempt(attempt):
         run['attempts'].append({**attempt, 'question_id': question['question_id'], 'started_at': now()})
         save()
+
+    async def begin_turn(call, stage):
+        await begin(call, **stage, stage_position=len(run['debates'].get(qid, [])))
 
     async def persist_turn(attempt):
         entry = {**attempt, 'question_id': question['question_id'], 'started_at': now(),
@@ -654,6 +673,7 @@ async def request_debate(run, question, complete, save, *, persist=None):
         checkpoint=remember_turn if persist else checkpoint,
         record_attempt=None if persist else record_attempt,
         persist_attempt=persist_turn if persist else None,
+        before_attempt=begin_turn if begin else None,
         generation_settings={
             'temperature': run['configuration']['temperature'],
             'max_tokens': run['configuration']['max_tokens'],
@@ -829,26 +849,31 @@ async def execute(run_id, complete, handle=None, *, database=None, run=None):
                 return await request_debate(run, question, complete, save_file)
             return await request_question(run, question, complete)
 
+        qid = question["question_id"]
+        attempt_id = None
+        started_at = None
+
+        async def begin(call, **stage):
+            nonlocal attempt_id, started_at
+            started_at = now()
+            entry = {"question_id": qid, "model": call["model"], "request": call,
+                     "status": "in_flight", "usage": {}, "latency_ms": 0, "started_at": started_at, **stage}
+            attempt_id = await database.begin_attempt(qid, entry, respect_pause=mode == "voting")
+
         async def persist(attempt, **updates):
-            key = str(question["question_id"])
-            model = attempt.get("model") or run["configuration"]["model"]
-            payload = {"instructions": attempt.get("instructions", run.get("instructions")),
-                       "user_prompt": attempt.get("user_prompt", run["prompts"][key]),
-                       "temperature": run["configuration"]["temperature"],
-                       "max_tokens": run["configuration"]["max_tokens"],
-                       "output_settings": attempt.get("output_settings", {})}
-            await database.step(key, attempt={**attempt, "model": model, "request": payload}, **updates)
+            await database.step(qid, attempt_id=attempt_id,
+                                attempt={**attempt, "started_at": started_at}, **updates)
 
         if mode == "voting":
-            return await request_voting(run, question, complete, None, persist=persist, should_pause=paused)
+            return await request_voting(run, question, complete, None, persist=persist, begin=begin)
         if mode in MULTI_AGENT_MODES:
-            return await request_debate(run, question, complete, None, persist=persist)
+            return await request_debate(run, question, complete, None, persist=persist, begin=begin)
 
         async def retry(attempt):
             await persist(attempt)
             run["attempts"].append(attempt)
 
-        result = await request_question(run, question, complete, record_retry=retry)
+        result = await request_question(run, question, complete, record_retry=retry, before_attempt=begin)
         # A completed answer and its result must become visible together.
         await persist(result, result=result)
         return result
@@ -1012,17 +1037,19 @@ def router(complete, allowed_models, unscored=False):
             raise HTTPException(409, str(error)) from None
         return {**run, "storage": "postgres"}
 
-    async def start_postgres(run, request):
+    async def start_postgres(run, request, retry_uncertain=False):
         if not postgres_writes_enabled():
             raise HTTPException(409, "PostgreSQL execution is disabled on this backend.")
+        if run["status"] == "needs_explicit_retry" and not retry_uncertain:
+            raise HTTPException(409, mmlu_runs.UNCERTAIN_MESSAGE)
         worker = mmlu_runs.Worker(request.app.state.pool, run["id"], uuid4().hex)
         try:
             async with asyncio.timeout(10):
-                claimed = await worker.claim()
+                claimed = await worker.claim(retry_uncertain=retry_uncertain)
         except (asyncpg.PostgresError, OSError, TimeoutError):
             raise HTTPException(503, "Could not start the PostgreSQL evaluation.") from None
         if not claimed:
-            raise HTTPException(409, "This run is already running or completed.")
+            raise HTTPException(409, "Run is already active, completed, or has an unresolved call. Refresh its status.")
         # Read after claiming. A prior owner may have committed more results since the route read it.
         current = await read_postgres(request, mmlu_runs.get_saved, run["id"])
         active_tasks = getattr(request.app.state, "mmlu_database_tasks", None)
@@ -1117,14 +1144,14 @@ def router(complete, allowed_models, unscored=False):
         return public_run(await read_saved_run(request, run_id))
 
     @api.post("/{run_id}/resume")
-    async def resume_run(run_id: str, request: Request):
+    async def resume_run(run_id: str, request: Request, payload: EvaluationResumeRequest | None = None):
         run = await read_saved_run(request, run_id)
         if run["status"] == "completed":
             raise HTTPException(409, "This run is already complete.")
         for model in models_for(run['configuration']):
             check_model(model)
         if run.get("storage") == "postgres":
-            return await start_postgres(run, request)
+            return await start_postgres(run, request, retry_uncertain=bool(payload and payload.retry_uncertain))
         return start(run)
 
     @api.post("/{run_id}/pause")

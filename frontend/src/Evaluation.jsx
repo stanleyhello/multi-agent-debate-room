@@ -385,8 +385,10 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         })}>{run.storage === 'postgres' && run.mode === 'voting'
           ? 'Pause after active votes' : 'Pause after active questions'}</button> : run.status !== 'completed' &&
           <button disabled={busy} type="button" onClick={() => act(async () => {
-            setRun(await request(`/${run.id}/resume`, {}));
-          })}>{run.status === 'pending' ? 'Start prepared evaluation' : 'Resume unfinished questions'}</button>}
+            const retryUncertain = run.status === 'needs_explicit_retry';
+            setRun(await request(`/${run.id}/resume`, retryUncertain ? { retry_uncertain: true } : {}));
+          })}>{run.status === 'pending' ? 'Start prepared evaluation' : run.status === 'needs_explicit_retry'
+            ? 'Retry unresolved model calls' : 'Resume unfinished questions'}</button>}
         <a href={`${apiUrl}${base}/${run.id}/export`} download>Download results JSON</a>
         <a href={`${apiUrl}${base}/${run.id}/sample`} download>Download question sample</a>
         {!run.archive_only && <button type="button" disabled={busy} onClick={() => {

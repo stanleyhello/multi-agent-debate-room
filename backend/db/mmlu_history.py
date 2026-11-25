@@ -195,7 +195,7 @@ async def read_records(conn, row, live=False):
         prompts[key] = item["metadata"]["prompt"]
     attempts, votes, debates = [], defaultdict(list), defaultdict(list)
     rows = await conn.fetch("""
-        SELECT a.response_text, a.metadata
+        SELECT a.response_text, a.metadata, a.request_payload
         FROM evaluation.model_attempts a
         JOIN evaluation.multiple_choice_results r ON r.id = a.multiple_choice_result_id
         WHERE r.run_id = $1 ORDER BY (a.metadata->>'sequence')::integer, a.id
@@ -205,9 +205,11 @@ async def read_records(conn, row, live=False):
         content_key = call["metadata"].get("content_key", "response")
         if call["response_text"] is not None:
             attempt[content_key] = call["response_text"]
+        if live:
+            attempt.setdefault("request", call["request_payload"])
         attempts.append(attempt)
         qid = str(attempt["question_id"])
-        if run["mode"] == "voting" and attempt["status"] != "error":
+        if run["mode"] == "voting" and attempt["status"] in ("answered", "invalid"):
             votes[qid].append(attempt)
         if live and call["metadata"].get("turn"):
             debates[qid].append(remaining(attempt, {"status", "question_id", "started_at", "stage_position", "request"}))

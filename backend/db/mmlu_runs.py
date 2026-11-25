@@ -10,10 +10,20 @@ from db import mmlu_history as history
 
 LIVE_FILTER = "dataset = $1 AND metadata ? 'live'"
 LEASE_SECONDS = 60
+UNCERTAIN_MESSAGE = "A model call started but its outcome was not saved. Retrying may incur another charge."
+UNSAVED_CALL = """
+    EXISTS (SELECT 1 FROM evaluation.model_attempts a
+            JOIN evaluation.multiple_choice_results r ON r.id=a.multiple_choice_result_id
+            WHERE r.run_id=batch.id AND a.status='in_flight')
+"""
 
 
 class CheckpointError(RuntimeError):
     """The worker could not safely checkpoint its work."""
+
+
+class PauseRequested(CheckpointError):
+    """The pause was committed before another vote could be sent."""
 
 
 async def create(conn, run, totals):
@@ -66,29 +76,35 @@ async def create(conn, run, totals):
 
 def live_state(row):
     running = row["status"] == "running" and not row["expired"]
+    status = row["status"]
+    error = row["metadata"]["error"]
+    if not running and row["uncertain"]:
+        status, error = "needs_explicit_retry", UNCERTAIN_MESSAGE
+    elif status == "running" and not running:
+        status = "interrupted"
     return {
-        "status": "interrupted" if row["status"] == "running" and not running else row["status"],
-        "pause_requested": row["pause_requested"],
+        "status": status, "pause_requested": row["pause_requested"],
         "active_question_ids": row["metadata"]["active"] if running else [],
-        "error": row["metadata"]["error"], "storage": "postgres",
+        "error": error, "storage": "postgres",
     }
 
 
+RUN_QUERY = f"""
+    SELECT batch.*, coalesce(lease_expires_at <= clock_timestamp(), true) AS expired,
+           {UNSAVED_CALL} AS uncertain
+    FROM evaluation.multiple_choice_runs batch WHERE {LIVE_FILTER}
+"""
+
+
 async def list_saved(conn):
-    rows = await conn.fetch(f"""
-        SELECT *, coalesce(lease_expires_at <= clock_timestamp(), true) AS expired
-        FROM evaluation.multiple_choice_runs WHERE {LIVE_FILTER}
-    """, history.DATASET)
+    rows = await conn.fetch(RUN_QUERY, history.DATASET)
     return [{**history.read_header(row), **live_state(row), "summary": row["metadata"]["summary"]}
             for row in rows]
 
 
 async def get_saved(conn, run_id):
     async with conn.transaction(isolation="repeatable_read", readonly=True):
-        row = await conn.fetchrow(f"""
-            SELECT *, coalesce(lease_expires_at <= clock_timestamp(), true) AS expired
-            FROM evaluation.multiple_choice_runs WHERE {LIVE_FILTER} AND id = $2
-        """, history.DATASET, run_id)
+        row = await conn.fetchrow(RUN_QUERY + " AND batch.id=$2", history.DATASET, run_id)
         if row:
             return {**await history.read_records(conn, row, live=True), **live_state(row)}
     return None
@@ -110,17 +126,35 @@ class Worker:
         self.run_id = run_id
         self.owner = owner
 
-    async def claim(self):
-        async with self.pool.acquire() as conn:
-            return await conn.fetchval(f"""
-                UPDATE evaluation.multiple_choice_runs
+    async def claim(self, retry_uncertain=False):
+        async with self.pool.acquire() as conn, conn.transaction():
+            # Check unfinished calls with a snapshot taken after any previous owner releases the run lock.
+            locked = await conn.fetchval("""
+                SELECT id FROM evaluation.multiple_choice_runs WHERE id=$1 FOR UPDATE
+            """, self.run_id)
+            if not locked:
+                return None
+            owned = await conn.fetchval(f"""
+                UPDATE evaluation.multiple_choice_runs AS batch
                 SET worker_id = $3, lease_expires_at = clock_timestamp() + make_interval(secs => $4),
                     status = 'running', pause_requested = false, updated_at = clock_timestamp(),
                     metadata = metadata || jsonb_build_object('active', '[]'::jsonb, 'error', NULL::text)
                 WHERE {LIVE_FILTER} AND id = $2 AND status <> 'completed'
                   AND (worker_id IS NULL OR lease_expires_at <= clock_timestamp())
+                  AND ($5::boolean OR NOT {UNSAVED_CALL})
                 RETURNING id
-            """, history.DATASET, self.run_id, self.owner, LEASE_SECONDS)
+            """, history.DATASET, self.run_id, self.owner, LEASE_SECONDS, retry_uncertain)
+            if owned and retry_uncertain:
+                details = {"category": "uncertain_outcome"}
+                notes = {"status": "error", "error": UNCERTAIN_MESSAGE, "error_details": details}
+                await conn.execute("""
+                    UPDATE evaluation.model_attempts a
+                    SET status='error', error_details=$2,
+                        metadata=jsonb_set(a.metadata, '{attempt}', (a.metadata->'attempt') || $3::jsonb)
+                    FROM evaluation.multiple_choice_results r
+                    WHERE a.multiple_choice_result_id=r.id AND r.run_id=$1 AND a.status='in_flight'
+                """, self.run_id, details, notes)
+            return owned
 
     async def renew(self):
         async with self.pool.acquire() as conn:
@@ -157,24 +191,35 @@ class Worker:
         if not saved:
             raise CheckpointError("MMLU worker lost its lease.")
 
-    async def step(self, qid, *, attempt=None, checkpoint=None, result=None):
+    async def lock_result(self, conn, qid):
+        row = await conn.fetchrow("""
+            SELECT r.id, b.pause_requested FROM evaluation.multiple_choice_runs b
+            JOIN evaluation.multiple_choice_results r ON r.run_id=b.id
+            JOIN evaluation.multiple_choice_questions q ON q.id=r.question_id
+            WHERE b.id=$1 AND b.worker_id=$2 AND b.lease_expires_at > clock_timestamp()
+              AND q.source_question_id=$3
+            FOR UPDATE OF b
+        """, self.run_id, self.owner, str(qid))
+        if row is None:
+            raise CheckpointError("MMLU worker lost its lease or result.")
+        return row
+
+    async def begin_attempt(self, qid, attempt, *, respect_pause=False):
         try:
             async with self.pool.acquire() as conn, conn.transaction():
-                # Fence a stale worker and serialize allocation of attempt numbers for this run.
-                owned = await conn.fetchval("""
-                    SELECT id FROM evaluation.multiple_choice_runs
-                    WHERE id = $1 AND worker_id = $2 AND lease_expires_at > clock_timestamp()
-                    FOR UPDATE
-                """, self.run_id, self.owner)
-                if not owned:
-                    raise CheckpointError("MMLU worker lost its lease.")
-                result_id = await conn.fetchval("""
-                    SELECT r.id FROM evaluation.multiple_choice_results r
-                    JOIN evaluation.multiple_choice_questions q ON q.id = r.question_id
-                    WHERE r.run_id = $1 AND q.source_question_id = $2
-                """, self.run_id, str(qid))
+                row = await self.lock_result(conn, qid)
+                if respect_pause and row["pause_requested"]:
+                    raise PauseRequested()
+                return await insert_intent(conn, row["id"], attempt)
+        except (asyncpg.PostgresError, OSError, asyncio.TimeoutError) as error:
+            raise CheckpointError("Could not record the MMLU call before sending it.") from error
+
+    async def step(self, qid, *, attempt_id=None, attempt=None, checkpoint=None, result=None):
+        try:
+            async with self.pool.acquire() as conn, conn.transaction():
+                result_id = (await self.lock_result(conn, qid))["id"]
                 if attempt is not None:
-                    await insert_attempt(conn, result_id, attempt)
+                    await finish_attempt(conn, result_id, attempt_id, attempt)
                 if checkpoint is not None:
                     await conn.execute("""
                         UPDATE evaluation.multiple_choice_results
@@ -192,27 +237,45 @@ class Worker:
             raise CheckpointError("Could not commit the MMLU checkpoint.") from error
 
 
-async def insert_attempt(conn, result_id, attempt):
+async def insert_intent(conn, result_id, attempt):
     agent = attempt.get("agent_index")
-    is_turn = attempt.get("type") == "message"
     stage = attempt.get("stage_id") or (f"voter:{agent}" if agent is not None else "single")
     position = agent - 1 if agent is not None else attempt.get("stage_position", 0)
+    label = attempt.get("speaker") or (str(agent) if agent is not None else "single")
+    # The run row stays locked until commit, so no other worker can allocate this stage.
+    saved = await conn.fetchval("""
+        INSERT INTO evaluation.model_attempts
+            (multiple_choice_result_id, stage_key, stage_position, attempt_number,
+             agent_label, status, requested_model, request_payload, started_at, metadata)
+        SELECT $1, $2, $3, coalesce(max(attempt_number),0) + 1,
+               $4, 'in_flight', $5, $6, $7, $8
+        FROM evaluation.model_attempts WHERE multiple_choice_result_id=$1 AND stage_key=$2
+        HAVING count(*) FILTER (WHERE status <> 'error') = 0
+        RETURNING id
+    """, result_id, stage, position, label, attempt["model"], attempt["request"],
+        datetime.fromisoformat(attempt["started_at"]),
+        {"attempt": history.remaining(attempt, {"request"})})
+    if saved is None:
+        raise CheckpointError("This MMLU stage already has a saved or unresolved attempt.")
+    return saved
+
+
+async def finish_attempt(conn, result_id, attempt_id, attempt):
     content_key = "content" if "content" in attempt else "response"
     usage = attempt.get("usage") or {}
     cost = usage.get("cost_usd")
-    await conn.execute("""
-        INSERT INTO evaluation.model_attempts
-           (multiple_choice_result_id, stage_key, stage_position, attempt_number, agent_label, status,
-            requested_model, reported_model, reported_provider, provider_response_id, request_payload,
-            response_text, selected_option, finish_reason, error_details, usage, cost_usd, latency_ms,
-            started_at, completed_at, metadata)
-        VALUES ($1,$2,$3,
-            (SELECT coalesce(max(attempt_number), 0) + 1 FROM evaluation.model_attempts
-             WHERE multiple_choice_result_id=$1 AND stage_key=$2),
-            $4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,clock_timestamp(),$19)
-    """, result_id, stage, position, attempt.get("speaker") or (str(agent) if agent is not None else "single"),
-        attempt["status"], attempt["model"], attempt.get("reported_model"), attempt.get("reported_provider"),
-        attempt.get("response_id"), attempt.get("request", {}), attempt.get(content_key),
-        attempt.get("selected_option"), attempt.get("finish_reason"), attempt.get("error_details"), usage,
-        None if cost is None else Decimal(str(cost)), attempt["latency_ms"], datetime.fromisoformat(attempt["started_at"]),
-        {"attempt": history.remaining(attempt, {content_key}), "content_key": content_key, "turn": is_turn})
+    saved = await conn.fetchval("""
+        UPDATE evaluation.model_attempts SET status=$3, response_text=$4, reported_model=$5,
+            reported_provider=$6, provider_response_id=$7, selected_option=$8, finish_reason=$9,
+            error_details=$10, usage=$11, cost_usd=$12, latency_ms=$13,
+            metadata=$14, completed_at=clock_timestamp()
+        WHERE id=$1 AND multiple_choice_result_id=$2 AND status='in_flight'
+        RETURNING id
+    """, attempt_id, result_id, attempt["status"], attempt.get(content_key),
+        attempt.get("reported_model"), attempt.get("reported_provider"), attempt.get("response_id"),
+        attempt.get("selected_option"), attempt.get("finish_reason"), attempt.get("error_details"),
+        usage, None if cost is None else Decimal(str(cost)), attempt["latency_ms"],
+        {"attempt": history.remaining(attempt, {content_key}), "content_key": content_key,
+         "turn": attempt.get("type") == "message"})
+    if saved is None:
+        raise CheckpointError("MMLU call intent is missing or already finalized.")

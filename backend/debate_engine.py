@@ -555,6 +555,7 @@ async def debate_events(
     checkpoint=None,
     record_attempt=None,
     persist_attempt=None,
+    before_attempt=None,
     generation_settings=None,
     capture_request=False,
 ):
@@ -608,6 +609,8 @@ async def debate_events(
             call.update(output_settings)
             if protocol.metadata:
                 call["include_metadata"] = True
+            if before_attempt is not None:
+                await before_attempt(call, {"stage_id": stage_id, "speaker": speaker, "round": round_number})
             try:
                 response = await complete(**call)
                 content, usage = response[:2]
