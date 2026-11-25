@@ -80,15 +80,16 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
     }).catch(err => { if (!disposed) setError(err.message); });
     return () => { disposed = true; };
   }, [evaluationMode]);
+  const baselineAvailable = !run?.archive_only || runs.some(saved => saved.id === run.baseline_run_id);
   useEffect(() => {
     let disposed = false;
     setComparison(null);
-    if (hasComparison(run?.mode) && run.baseline_run_id) {
+    if (hasComparison(run?.mode) && run.baseline_run_id && baselineAvailable) {
       request(`/${run.id}/comparison`).then(data => { if (!disposed) setComparison(data); })
         .catch(err => { if (!disposed) setError(err.message); });
     }
     return () => { disposed = true; };
-  }, [run?.id, run?.status, run?.summary.answered, run?.summary.errors]);
+  }, [run?.id, run?.status, run?.summary.answered, run?.summary.errors, baselineAvailable]);
   useEffect(() => {
     if (!run || run.status !== 'running') return;
     let disposed = false;
@@ -178,7 +179,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
           setSubject(source?.configuration.subjects?.length === 1 ? source.configuration.subjects[0] : '');
         }}>
         <option value="">Create a new fixed sample</option>
-        {runs.map(r => <option key={r.id} value={r.id}>
+        {runs.filter(r => !r.archive_only).map(r => <option key={r.id} value={r.id}>
           Reuse {r.summary.total} questions · {new Date(r.created_at).toLocaleString()} · {r.id.slice(0, 8)}
         </option>)}
       </select></label>
@@ -300,6 +301,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
     </div>
     {run && <article className="evaluation-results">
       <h2>Evaluation results</h2>
+      {run.archive_only && <p className="hint">Imported from PostgreSQL · read-only archive</p>}
       {run.judge_prompt_variant && <p>Judge prompt trial: <strong>{run.judge_prompt_variant.replaceAll('_', ' ')}</strong></p>}
       {run.accounting_note && <p className="hint">{run.accounting_note}</p>}
       <p role="status" aria-live="polite">{run.status} · {run.summary.answered} / {run.summary.total} answered
@@ -386,11 +388,11 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
           })}>{run.status === 'pending' ? 'Start prepared evaluation' : 'Resume unfinished questions'}</button>}
         <a href={`${apiUrl}${base}/${run.id}/export`} download>Download results JSON</a>
         <a href={`${apiUrl}${base}/${run.id}/sample`} download>Download question sample</a>
-        <button type="button" disabled={busy} onClick={() => {
+        {!run.archive_only && <button type="button" disabled={busy} onClick={() => {
           setSourceRun(run.id); setSourceLimit(''); setCount(run.summary.total); setSeed(run.configuration.seed);
           setSubject(run.configuration.subjects.length === 1 ? run.configuration.subjects[0] : '');
           setNotice('This exact sample is selected for your next evaluation. Choose settings above, then prepare or start a new run.');
-        }}>Use these questions for another run</button>
+        }}>Use these questions for another run</button>}
       </div>
       {isMultiAgent(run.mode) && Object.entries(run.active_debates || {}).map(([qid, turns]) =>
         <details key={`active-${qid}`}><summary>Active question {qid} · {turns.length} saved turns</summary>

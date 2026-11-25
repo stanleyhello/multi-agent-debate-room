@@ -22,11 +22,13 @@ except ImportError:
     import msvcrt
     fcntl = None
 
+import asyncpg
 import httpx
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
+from db import mmlu_history
 from question_generator import QuestionSet, normalize as normalize_question
 from providers import api_key_name
 from answer_format import (STRUCTURED_VERSION, decode as decode_answer,
@@ -841,6 +843,33 @@ def router(complete, allowed_models, unscored=False):
             raise HTTPException(404, "Run not found.")
         return run
 
+    def postgres_history_enabled():
+        return not unscored and os.getenv("MMLU_POSTGRES_READS") == "1"
+
+    async def read_postgres(request, fetch, *args):
+        pool = getattr(request.app.state, "pool", None)
+        if pool is not None:
+            try:
+                async with asyncio.timeout(10):
+                    async with pool.acquire() as conn:
+                        return await fetch(conn, *args)
+            except (asyncpg.PostgresError, OSError, TimeoutError) as error:
+                logger.warning("Could not read MMLU PostgreSQL history (%s).", type(error).__name__)
+        raise HTTPException(503, "MMLU database history is unavailable.")
+
+    async def read_saved_run(request, run_id):
+        try:
+            return scoped_run(run_id)
+        except HTTPException as error:
+            if error.status_code != 404 or not postgres_history_enabled():
+                raise
+        # Validate the identifier even if there are no local run files.
+        run_path(run_id)
+        run = await read_postgres(request, mmlu_history.get_completed, run_id)
+        if run is None:
+            raise HTTPException(404, "Run not found.")
+        return {**run, "archive_only": True}
+
     def check_model(model):
         if model not in allowed_models:
             raise HTTPException(422, "Unsupported model.")
@@ -899,10 +928,15 @@ def router(complete, allowed_models, unscored=False):
             handle.close()
 
     @api.get("")
-    async def list_runs():
+    async def list_runs(request: Request):
         stored = [read(p) for p in (root() / "runs").glob("*.json")]
         runs = [public_run(run) for run in stored if is_unscored(run) == unscored]
-        return [{k: v for k, v in run.items() if k != "results"} for run in sorted(runs, key=lambda r: r["created_at"], reverse=True)]
+        if postgres_history_enabled():
+            local_ids = {run["id"] for run in runs}
+            archived = await read_postgres(request, mmlu_history.list_completed)
+            runs.extend(run for run in archived if run["id"] not in local_ids)
+        return [{k: v for k, v in run.items() if k != "results"}
+                for run in sorted(runs, key=lambda r: r["created_at"], reverse=True)]
 
     def new_run(request):
         for model in models_for(request.model_dump()):
@@ -932,8 +966,8 @@ def router(complete, allowed_models, unscored=False):
             return prepare_run(request)
 
     @api.get("/{run_id}")
-    async def run_detail(run_id: str):
-        return public_run(scoped_run(run_id))
+    async def run_detail(run_id: str, request: Request):
+        return public_run(await read_saved_run(request, run_id))
 
     @api.post("/{run_id}/resume")
     async def resume_run(run_id: str):
@@ -952,8 +986,8 @@ def router(complete, allowed_models, unscored=False):
         return {"message": "Pause requested. Active questions will finish first; no new questions will start."}
 
     @api.get("/{run_id}/export")
-    async def export_run(run_id: str):
-        run = scoped_run(run_id)
+    async def export_run(run_id: str, request: Request):
+        run = await read_saved_run(request, run_id)
         output = public_run(run)
         output["attempts"] = run["attempts"]
         output["prompts"] = run["prompts"]
@@ -961,22 +995,27 @@ def router(complete, allowed_models, unscored=False):
             output['debates'] = run.get('debates', {})
         if run.get('mode') == 'voting':
             output['votes'] = run.get('votes', {})
-        if run.get('mode') in COMPARISON_MODES:
-            if run.get('baseline_run_id'):
-                output['comparison'] = compare_runs(run, get_run(run['baseline_run_id']))
+        if run.get('mode') in COMPARISON_MODES and run.get('baseline_run_id'):
+            try:
+                baseline = await read_saved_run(request, run['baseline_run_id'])
+            except HTTPException as error:
+                if not run.get("archive_only") or error.status_code != 404:
+                    raise
+            else:
+                output['comparison'] = compare_runs(run, baseline)
         prefix = "50-50" if unscored else "mmlu-pro"
         return JSONResponse(output, headers={"Content-Disposition": f'attachment; filename="{prefix}-{run_id}.json"'})
 
     @api.get('/{run_id}/comparison')
-    async def comparison(run_id: str):
-        run = scoped_run(run_id)
+    async def comparison(run_id: str, request: Request):
+        run = await read_saved_run(request, run_id)
         if not run.get('baseline_run_id'):
             raise HTTPException(409, 'This run has no linked baseline.')
-        return compare_runs(run, get_run(run['baseline_run_id']))
+        return compare_runs(run, await read_saved_run(request, run['baseline_run_id']))
 
     @api.get("/{run_id}/sample")
-    async def export_sample(run_id: str):
-        run = scoped_run(run_id)
+    async def export_sample(run_id: str, request: Request):
+        run = await read_saved_run(request, run_id)
         output = {k: run[k] for k in ("dataset", "revision", "split", "question_ids", "sample_sha256")}
         output["sample_id"] = run.get("sample_id")
         output["questions"] = [{k: q[k] for k in ("question_id", "question", "options", "category")}
