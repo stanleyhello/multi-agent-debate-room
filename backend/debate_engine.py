@@ -554,6 +554,7 @@ async def debate_events(
     history=None,
     checkpoint=None,
     record_attempt=None,
+    persist_attempt=None,
     generation_settings=None,
     capture_request=False,
 ):
@@ -630,7 +631,9 @@ async def debate_events(
                     )
                     if output_settings:
                         attempt_record["output_settings"] = output_settings
-                if record_attempt:
+                if persist_attempt:
+                    await persist_attempt(attempt_record)
+                elif record_attempt:
                     record_attempt(attempt_record)
                 if transient and attempt < 2:
                     delay = retry_delay(error, attempt)
@@ -669,7 +672,9 @@ async def debate_events(
                     turn["output_settings"] = output_settings
             if protocol.metadata or capture_request:
                 turn.update(instructions=instructions, user_prompt=context)
-            if record_attempt:
+            if persist_attempt:
+                await persist_attempt({**turn, "status": "answered" if valid else "invalid"})
+            elif record_attempt:
                 record_attempt({**turn, "status": "answered" if valid else "invalid"})
             history.append(turn)
             if checkpoint:

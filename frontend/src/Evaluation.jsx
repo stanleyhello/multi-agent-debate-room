@@ -382,7 +382,8 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
       <div className="evaluation-actions">
         {run.status === 'running' ? <button disabled={busy} type="button" onClick={() => act(async () => {
           const response = await request(`/${run.id}/pause`, {}); setNotice(response.message);
-        })}>Pause after active questions</button> : run.status !== 'completed' &&
+        })}>{run.storage === 'postgres' && run.mode === 'voting'
+          ? 'Pause after active votes' : 'Pause after active questions'}</button> : run.status !== 'completed' &&
           <button disabled={busy} type="button" onClick={() => act(async () => {
             setRun(await request(`/${run.id}/resume`, {}));
           })}>{run.status === 'pending' ? 'Start prepared evaluation' : 'Resume unfinished questions'}</button>}

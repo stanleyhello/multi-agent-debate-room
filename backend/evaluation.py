@@ -28,7 +28,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
-from db import mmlu_history
+from db import mmlu_history, mmlu_runs
 from question_generator import QuestionSet, normalize as normalize_question
 from providers import api_key_name
 from answer_format import (STRUCTURED_VERSION, decode as decode_answer,
@@ -246,7 +246,7 @@ def summary(run):
 def public_run(run):
     output = {k: v for k, v in run.items() if k not in {"questions", "prompts", "results", "attempts", "debates", "votes"}}
     # Files left 'running' after shutdown are resumable, never silently rerun.
-    if run["status"] == "running":
+    if run["status"] == "running" and run.get("storage") != "postgres":
         try:
             handle = lock(run_path(run["id"]).with_suffix(".lock"))
         except HTTPException:
@@ -311,7 +311,7 @@ class BalancedEvaluationRequest(EvaluationRequest):
         return super().mode_settings()
 
 
-def create_run(request, unscored=False):
+def create_run(request, unscored=False, *, load_run=get_run, save_files=True):
     """Freeze a reproducible sample and settings before starting any model requests."""
     config = request.model_dump()
     config.pop("question_set")
@@ -323,7 +323,7 @@ def create_run(request, unscored=False):
     baseline_id = request.baseline_run_id
     provenance = None
     if request.source_run_id:
-        source = get_run(request.source_run_id)
+        source = load_run(request.source_run_id)
         if is_unscored(source) != unscored:
             raise HTTPException(422, "Source sample belongs to a different evaluation dataset.")
         provenance = source.get("question_set")
@@ -366,7 +366,7 @@ def create_run(request, unscored=False):
             raise HTTPException(422, "Unknown subject.")
         excluded = set()
         for source_id in request.exclude_run_ids:
-            source = get_run(source_id)
+            source = load_run(source_id)
             if is_unscored(source) or source['revision'] != bundle['revision']:
                 raise HTTPException(422, 'Excluded runs must use the same dataset revision.')
             excluded.update(source['question_ids'])
@@ -377,7 +377,7 @@ def create_run(request, unscored=False):
         questions = random.Random(request.seed).sample(pool, request.count)
         revision = bundle["revision"]
     if baseline_id:
-        baseline = get_run(baseline_id)
+        baseline = load_run(baseline_id)
         if is_unscored(baseline) != unscored:
             raise HTTPException(422, "Baseline belongs to a different evaluation dataset.")
         reference = {q['question_id']: q for q in baseline['questions']}
@@ -391,7 +391,7 @@ def create_run(request, unscored=False):
     sample = {"dataset": dataset, "revision": revision, "split": "test", "questions": questions}
     sample_id = hashlib.sha256(json.dumps(sample, sort_keys=True).encode()).hexdigest()
     sample_path = root() / "samples" / f"{sample_id}.json"
-    if not sample_path.exists():
+    if save_files and not sample_path.exists():
         write(sample_path, sample)
     run = {"id": uuid4().hex, "created_at": now(), "status": "pending", "error": None,
            "mode": request.mode, "baseline_run_id": baseline_id,
@@ -431,7 +431,8 @@ def create_run(request, unscored=False):
         if request.mode in ('single', 'voting'):
             run["instructions"] = balanced_instructions(request.output_format, independent=True)
     run["sample_sha256"] = hashlib.sha256(json.dumps(questions, sort_keys=True).encode()).hexdigest()
-    write(run_path(run["id"]), run)
+    if save_files:
+        write(run_path(run["id"]), run)
     return run
 
 
@@ -475,7 +476,7 @@ def safe_error(error):
     return "Model request failed. Check model availability and connection, then resume."
 
 
-async def request_question(run, question, complete):
+async def request_question(run, question, complete, record_retry=None):
     started = time.perf_counter()
     result = {"question_id": question["question_id"], "started_at": now(), "status": "error",
               "selected_option": None, "correct": None if is_unscored(run) else False, "usage": {}, "response": ""}
@@ -500,6 +501,11 @@ async def request_question(run, question, complete):
                 quota = getattr(error, "code", None) in {"insufficient_quota", "billing_hard_limit_reached"}
                 if quota or code not in (429, 500, 502, 503, 504) or attempt == 2:
                     raise
+                if record_retry is not None:
+                    await record_retry({**result, "error": safe_error(error), "error_details": error_details(error),
+                                        "latency_ms": round((time.perf_counter() - started) * 1000)})
+                    started = time.perf_counter()
+                    result["started_at"] = now()
                 headers = getattr(getattr(error, "response", None), "headers", {})
                 delay = 2 ** (attempt + 1)
                 retry_after = headers.get("retry-after")
@@ -536,6 +542,8 @@ async def request_question(run, question, complete):
                 'The model returned no visible answer.' if not content.strip() else
                 'No unambiguous single-option answer was found. Multiple selections remain invalid.'
             )
+    except mmlu_runs.CheckpointError:
+        raise
     except Exception as error:
         result["error"] = safe_error(error)
         result["error_details"] = error_details(error)
@@ -546,7 +554,7 @@ async def request_question(run, question, complete):
     return result
 
 
-async def request_voting(run, question, complete, save):
+async def request_voting(run, question, complete, save, *, persist=None, should_pause=None):
     """Reuse single-agent prompting/parsing, checkpointing each independent vote.
 
     Voters are sequential within a question so question concurrency also bounds
@@ -555,12 +563,23 @@ async def request_voting(run, question, complete, save):
     qid = str(question['question_id'])
     votes = run.setdefault('votes', {}).setdefault(qid, [])
     for index in range(len(votes), run['configuration']['agent_count']):
-        vote = await request_question(run, question, complete)
-        vote.update(agent_index=index + 1, model=run['configuration']['model'])
+        if should_pause is not None and await should_pause():
+            return None
+        agent = index + 1
+        model = run['configuration']['model']
+
+        async def record_retry(attempt):
+            await persist({**attempt, "agent_index": agent, "model": model})
+
+        vote = await request_question(run, question, complete, record_retry=record_retry if persist else None)
+        vote.update(agent_index=agent, model=model)
+        if persist is not None:
+            await persist(vote, checkpoint={"next_voter": agent + 1} if vote["status"] != "error" else None)
         run['attempts'].append(dict(vote))
         if vote['status'] != 'error':
             votes.append(vote)
-        save()
+        if save is not None:
+            save()
         if vote['status'] == 'error':
             return {**vote, 'failed_agent': index + 1}
     tally = {}
@@ -585,7 +604,7 @@ async def request_voting(run, question, complete, save):
             'latency_ms': sum(v['latency_ms'] for v in votes)}
 
 
-async def request_debate(run, question, complete, save):
+async def request_debate(run, question, complete, save, *, persist=None):
     """Adapt the shared Debate Room engine to a persisted, scored question."""
     qid = str(question['question_id'])
     history = run.setdefault('debates', {}).get(qid, [])
@@ -598,6 +617,16 @@ async def request_debate(run, question, complete, save):
     def record_attempt(attempt):
         run['attempts'].append({**attempt, 'question_id': question['question_id'], 'started_at': now()})
         save()
+
+    async def persist_turn(attempt):
+        entry = {**attempt, 'question_id': question['question_id'], 'started_at': now(),
+                 'stage_position': len(run['debates'].get(qid, []))}
+        is_turn = entry.get("type") == "message"
+        await persist(entry, checkpoint={"last_stage": entry["stage_id"]} if is_turn else None)
+        run["attempts"].append(entry)
+
+    def remember_turn(turns):
+        run['debates'][qid] = list(turns)
 
     result = {'question_id': question['question_id'], 'status': 'error', 'correct': None if is_unscored(run) else False,
               'selected_option': None, 'response': '', 'usage': {}}
@@ -622,8 +651,9 @@ async def request_debate(run, question, complete, save):
         complete,
         protocol=protocol_instance,
         history=history,
-        checkpoint=checkpoint,
-        record_attempt=record_attempt,
+        checkpoint=remember_turn if persist else checkpoint,
+        record_attempt=None if persist else record_attempt,
+        persist_attempt=persist_turn if persist else None,
         generation_settings={
             'temperature': run['configuration']['temperature'],
             'max_tokens': run['configuration']['max_tokens'],
@@ -763,10 +793,10 @@ def compare_selections(run, baseline):
             'debate_latency_ms': metrics['latency_ms'], 'rows': rows}
 
 
-async def execute(run_id, complete, handle):
-    """Run bounded concurrent questions, saving checkpoints and releasing the run lock on exit."""
-    path = run_path(run_id)
-    run = get_run(run_id)
+async def execute(run_id, complete, handle=None, *, database=None, run=None):
+    """Run bounded concurrent questions with file or PostgreSQL checkpoints."""
+    path = None if database else run_path(run_id)
+    run = run if database else get_run(run_id)
     pending = iter(q for q in run["questions"]
                    if run["results"].get(str(q["question_id"]), {}).get("status", "error") == "error")
     concurrency = run["configuration"].get("concurrency", 1)
@@ -774,62 +804,125 @@ async def execute(run_id, complete, handle):
     exhausted = False
     failed = False
 
-    def save():
+    def save_file():
         run["pause_requested"] = get_run(run_id).get("pause_requested", False)
         run["active_question_ids"] = list(active.values())
         run["updated_at"] = now()
         write(path, run)
 
+    async def paused():
+        return await database.paused() if database else get_run(run_id).get("pause_requested", False)
+
+    async def save(finish=False):
+        if database:
+            run["active_question_ids"] = list(active.values())
+            await database.progress(run, summary(run), finish=finish)
+        else:
+            save_file()
+
+    async def work(question):
+        mode = run.get("mode")
+        if not database:
+            if mode == "voting":
+                return await request_voting(run, question, complete, save_file)
+            if mode in MULTI_AGENT_MODES:
+                return await request_debate(run, question, complete, save_file)
+            return await request_question(run, question, complete)
+
+        async def persist(attempt, **updates):
+            key = str(question["question_id"])
+            model = attempt.get("model") or run["configuration"]["model"]
+            payload = {"instructions": attempt.get("instructions", run.get("instructions")),
+                       "user_prompt": attempt.get("user_prompt", run["prompts"][key]),
+                       "temperature": run["configuration"]["temperature"],
+                       "max_tokens": run["configuration"]["max_tokens"],
+                       "output_settings": attempt.get("output_settings", {})}
+            await database.step(key, attempt={**attempt, "model": model, "request": payload}, **updates)
+
+        if mode == "voting":
+            return await request_voting(run, question, complete, None, persist=persist, should_pause=paused)
+        if mode in MULTI_AGENT_MODES:
+            return await request_debate(run, question, complete, None, persist=persist)
+
+        async def retry(attempt):
+            await persist(attempt)
+            run["attempts"].append(attempt)
+
+        result = await request_question(run, question, complete, record_retry=retry)
+        # A completed answer and its result must become visible together.
+        await persist(result, result=result)
+        return result
+
+    owner_task = asyncio.current_task()
+
+    async def heartbeat():
+        try:
+            while True:
+                await asyncio.sleep(mmlu_runs.LEASE_SECONDS / 4)
+                await database.renew()
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            logger.warning("MMLU lease renewal stopped (%s).", type(error).__name__)
+            owner_task.cancel()
+
+    lease_task = asyncio.create_task(heartbeat()) if database else None
     try:
         while True:
-            paused = get_run(run_id).get("pause_requested", False)
-            while not failed and not paused and not exhausted and len(active) < concurrency:
+            pause_requested = await paused()
+            while not failed and not pause_requested and not exhausted and len(active) < concurrency:
                 question = next(pending, None)
                 if question is None:
                     exhausted = True
                     break
-                if run.get('mode') == 'voting':
-                    worker = request_voting(run, question, complete, save)
-                elif run.get('mode') in MULTI_AGENT_MODES:
-                    worker = request_debate(run, question, complete, save)
-                else:
-                    worker = request_question(run, question, complete)
-                task = asyncio.create_task(worker)
+                task = asyncio.create_task(work(question))
                 active[task] = question["question_id"]
-            save()
+            await save()
             if not active:
                 break
             finished, _ = await asyncio.wait(active, return_when=asyncio.FIRST_COMPLETED)
             for task in finished:
                 active.pop(task)
                 result = task.result()
-                run["results"][str(result["question_id"])] = result
-                if run.get('mode') not in COMPARISON_MODES:
+                if result is None:  # PostgreSQL voting pause between votes
+                    continue
+                qid = str(result["question_id"])
+                if database and run.get("mode") in COMPARISON_MODES:
+                    await database.step(qid, result=result)
+                run["results"][qid] = result
+                if run.get("mode") not in COMPARISON_MODES:
                     run["attempts"].append(result)
                 if result["status"] == "error":
                     failed = True
                     run["error"] = result["error"]
-                save()
+                await save()
         answered = sum(r["status"] != "error" for r in run["results"].values())
         run["status"] = "failed" if failed else "completed" if answered == len(run["questions"]) else "paused"
-        save()
     except asyncio.CancelledError:
         run["status"] = "interrupted"
         raise
-    except Exception as e:
-        import traceback
-        traceback.print_exc()  # This prints the real error to your terminal
-        run.update(status="failed", error="Could not save or process this run. Check local storage.")
+    except Exception as error:
+        logger.warning("MMLU run %s stopped (%s).", run_id, type(error).__name__)
+        storage = "PostgreSQL" if database else "local storage"
+        run.update(status="failed", error=f"Could not save or process this run. Check {storage}.")
     finally:
         for task in active:
             task.cancel()
         if active:
             await asyncio.gather(*active, return_exceptions=True)
         active.clear()
+        if lease_task:
+            lease_task.cancel()
+            await asyncio.gather(lease_task, return_exceptions=True)
         try:
-            save()
+            await save(finish=True)
+        except Exception:
+            if not database:
+                raise
+            logger.warning("Could not finalize MMLU run %s; its worker lease will expire.", run_id)
         finally:
-            handle.close()
+            if handle is not None:
+                handle.close()
 
 
 def router(complete, allowed_models, unscored=False):
@@ -843,8 +936,11 @@ def router(complete, allowed_models, unscored=False):
             raise HTTPException(404, "Run not found.")
         return run
 
+    def postgres_writes_enabled():
+        return not unscored and os.getenv("MMLU_POSTGRES_WRITES") == "1"
+
     def postgres_history_enabled():
-        return not unscored and os.getenv("MMLU_POSTGRES_READS") == "1"
+        return postgres_writes_enabled() or (not unscored and os.getenv("MMLU_POSTGRES_READS") == "1")
 
     async def read_postgres(request, fetch, *args):
         pool = getattr(request.app.state, "pool", None)
@@ -854,8 +950,8 @@ def router(complete, allowed_models, unscored=False):
                     async with pool.acquire() as conn:
                         return await fetch(conn, *args)
             except (asyncpg.PostgresError, OSError, TimeoutError) as error:
-                logger.warning("Could not read MMLU PostgreSQL history (%s).", type(error).__name__)
-        raise HTTPException(503, "MMLU database history is unavailable.")
+                logger.warning("MMLU PostgreSQL operation failed (%s).", type(error).__name__)
+        raise HTTPException(503, "MMLU database storage is unavailable.")
 
     async def read_saved_run(request, run_id):
         try:
@@ -865,6 +961,9 @@ def router(complete, allowed_models, unscored=False):
                 raise
         # Validate the identifier even if there are no local run files.
         run_path(run_id)
+        run = await read_postgres(request, mmlu_runs.get_saved, run_id)
+        if run is not None:
+            return run
         run = await read_postgres(request, mmlu_history.get_completed, run_id)
         if run is None:
             raise HTTPException(404, "Run not found.")
@@ -895,6 +994,44 @@ def router(complete, allowed_models, unscored=False):
         tasks.add(task)
         task.add_done_callback(tasks.discard)
         return public_run(run)
+
+    async def build_postgres_run(payload, request):
+        refs = {run_id: await read_saved_run(request, run_id)
+                for run_id in [payload.source_run_id, payload.baseline_run_id, *payload.exclude_run_ids]
+                if run_id}
+        if payload.source_run_id and not payload.baseline_run_id and payload.mode in COMPARISON_MODES:
+            source = refs[payload.source_run_id]
+            if source.get("mode", "single") != "single" or source["status"] != "completed":
+                baseline = source.get("baseline_run_id")
+                if baseline and baseline not in refs:
+                    refs[baseline] = await read_saved_run(request, baseline)
+        run = create_run(payload, load_run=refs.__getitem__, save_files=False)
+        try:
+            await read_postgres(request, mmlu_runs.create, run, summary(run))
+        except ValueError as error:
+            raise HTTPException(409, str(error)) from None
+        return {**run, "storage": "postgres"}
+
+    async def start_postgres(run, request):
+        if not postgres_writes_enabled():
+            raise HTTPException(409, "PostgreSQL execution is disabled on this backend.")
+        worker = mmlu_runs.Worker(request.app.state.pool, run["id"], uuid4().hex)
+        try:
+            async with asyncio.timeout(10):
+                claimed = await worker.claim()
+        except (asyncpg.PostgresError, OSError, TimeoutError):
+            raise HTTPException(503, "Could not start the PostgreSQL evaluation.") from None
+        if not claimed:
+            raise HTTPException(409, "This run is already running or completed.")
+        # Read after claiming. A prior owner may have committed more results since the route read it.
+        current = await read_postgres(request, mmlu_runs.get_saved, run["id"])
+        active_tasks = getattr(request.app.state, "mmlu_database_tasks", None)
+        if active_tasks is None:
+            active_tasks = request.app.state.mmlu_database_tasks = set()
+        task = asyncio.create_task(execute(run["id"], complete, database=worker, run=current))
+        active_tasks.add(task)
+        task.add_done_callback(active_tasks.discard)
+        return public_run(current)
 
     @api.get("/dataset")
     async def dataset_status():
@@ -934,7 +1071,8 @@ def router(complete, allowed_models, unscored=False):
         if postgres_history_enabled():
             local_ids = {run["id"] for run in runs}
             archived = await read_postgres(request, mmlu_history.list_completed)
-            runs.extend(run for run in archived if run["id"] not in local_ids)
+            persisted = await read_postgres(request, mmlu_runs.list_saved)
+            runs.extend(run for run in archived + persisted if run["id"] not in local_ids)
         return [{k: v for k, v in run.items() if k != "results"}
                 for run in sorted(runs, key=lambda r: r["created_at"], reverse=True)]
 
@@ -958,29 +1096,49 @@ def router(complete, allowed_models, unscored=False):
             return prepare_run(request)
     else:
         @api.post("", status_code=201)
-        async def new_mmlu_run(request: EvaluationRequest):
-            return new_run(request)
+        async def new_mmlu_run(payload: EvaluationRequest, request: Request):
+            if not postgres_writes_enabled():
+                return new_run(payload)
+            for model in models_for(payload.model_dump()):
+                check_model(model)
+            run = await build_postgres_run(payload, request)
+            return await start_postgres(run, request)
 
         @api.post("/prepare", status_code=201)
-        async def prepare_mmlu_run(request: EvaluationRequest):
-            return prepare_run(request)
+        async def prepare_mmlu_run(payload: EvaluationRequest, request: Request):
+            if not postgres_writes_enabled():
+                return prepare_run(payload)
+            if not models_for(payload.model_dump()) <= set(allowed_models):
+                raise HTTPException(422, "Unsupported model.")
+            return public_run(await build_postgres_run(payload, request))
 
     @api.get("/{run_id}")
     async def run_detail(run_id: str, request: Request):
         return public_run(await read_saved_run(request, run_id))
 
     @api.post("/{run_id}/resume")
-    async def resume_run(run_id: str):
-        run = scoped_run(run_id)
-        for model in models_for(run['configuration']):
-            check_model(model)
+    async def resume_run(run_id: str, request: Request):
+        run = await read_saved_run(request, run_id)
         if run["status"] == "completed":
             raise HTTPException(409, "This run is already complete.")
+        for model in models_for(run['configuration']):
+            check_model(model)
+        if run.get("storage") == "postgres":
+            return await start_postgres(run, request)
         return start(run)
 
     @api.post("/{run_id}/pause")
-    async def pause_run(run_id: str):
-        run = scoped_run(run_id)
+    async def pause_run(run_id: str, request: Request):
+        run = await read_saved_run(request, run_id)
+        if run.get("archive_only"):
+            raise HTTPException(409, "This is a completed archive run.")
+        if run.get("storage") == "postgres":
+            if not postgres_writes_enabled():
+                raise HTTPException(409, "PostgreSQL execution is disabled on this backend.")
+            if not await read_postgres(request, mmlu_runs.mark_paused, run_id):
+                raise HTTPException(409, "This run is not running.")
+            unit = "votes" if run["mode"] == "voting" else "questions"
+            return {"message": f"Pause requested. Active {unit} will finish first."}
         run["pause_requested"] = True
         write(run_path(run_id), run)
         return {"message": "Pause requested. Active questions will finish first; no new questions will start."}

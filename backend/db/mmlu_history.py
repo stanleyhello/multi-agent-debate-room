@@ -12,7 +12,7 @@ RUN_COLUMNS = {
     "id", "mode", "status", "sample_id", "dataset", "revision", "split", "sample_sha256",
     "prompt_version", "answer_parser_version", "configuration", "created_at", "updated_at",
 }
-RUN_COLLECTIONS = {"questions", "results", "attempts", "votes", "prompts"}
+RUN_COLLECTIONS = {"questions", "results", "attempts", "votes", "prompts", "debates"}
 QUESTION_COLUMNS = {"question_id", "question", "category", "options", "answer"}
 RESULT_COLUMNS = {"status", "correct", "selected_option"}
 ARCHIVE_FILTER = "dataset = $1 AND mode = 'voting' AND status = 'completed' AND metadata ? 'source_sha256'"
@@ -52,6 +52,30 @@ def validate_voting_run(run):
         raise ValueError("Recorded attempts cannot reproduce all saved votes in order.")
 
 
+async def store_question(conn, run, question):
+    key = str(question["question_id"])
+    q_fields = (question["question"], question["category"], question["options"], question["answer"],
+                remaining(question, QUESTION_COLUMNS))
+    q_key = (DATASET, run["revision"], "test", key)
+    question_id = await conn.fetchval("""
+        INSERT INTO evaluation.multiple_choice_questions
+            (dataset, dataset_revision, split, source_question_id, question_text,
+             subject, options, correct_option, metadata)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        ON CONFLICT (dataset, dataset_revision, split, source_question_id) DO NOTHING RETURNING id
+    """, *q_key, *q_fields)
+    if question_id is None:
+        saved = await conn.fetchrow("""
+            SELECT id, question_text, subject, options, correct_option, metadata
+            FROM evaluation.multiple_choice_questions
+            WHERE (dataset, dataset_revision, split, source_question_id) = ($1, $2, $3, $4)
+        """, *q_key)
+        if tuple(saved)[1:] != q_fields:
+            raise ValueError(f"Question {key} conflicts with the existing dataset snapshot.")
+        question_id = saved["id"]
+    return question_id
+
+
 async def import_completed_voting(conn, raw, summarize):
     """Import the original records transactionally. Repeating identical input is safe."""
     run = json.loads(raw)
@@ -81,25 +105,7 @@ async def import_completed_voting(conn, raw, summarize):
         result_ids = {}
         for position, question in enumerate(run["questions"]):
             key = str(question["question_id"])
-            q_fields = (question["question"], question["category"], question["options"], question["answer"],
-                        remaining(question, QUESTION_COLUMNS))
-            q_key = (DATASET, run["revision"], "test", key)
-            question_id = await conn.fetchval("""
-                INSERT INTO evaluation.multiple_choice_questions
-                    (dataset, dataset_revision, split, source_question_id, question_text,
-                     subject, options, correct_option, metadata)
-                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-                ON CONFLICT (dataset, dataset_revision, split, source_question_id) DO NOTHING RETURNING id
-            """, *q_key, *q_fields)
-            if question_id is None:
-                saved = await conn.fetchrow("""
-                    SELECT id, question_text, subject, options, correct_option, metadata
-                    FROM evaluation.multiple_choice_questions
-                    WHERE (dataset, dataset_revision, split, source_question_id) = ($1, $2, $3, $4)
-                """, *q_key)
-                if tuple(saved)[1:] != q_fields:
-                    raise ValueError(f"Question {key} conflicts with the existing dataset snapshot.")
-                question_id = saved["id"]
+            question_id = await store_question(conn, run, question)
             result = run["results"][key]
             result_ids[key] = await conn.fetchval("""
                 INSERT INTO evaluation.multiple_choice_results
@@ -160,7 +166,12 @@ async def get_completed(conn, run_id):
                              DATASET, run_id)
     if row is None:
         return None
+    return await read_records(conn, row)
+
+
+async def read_records(conn, row, live=False):
     run = read_header(row)
+    run_id = run["id"]
     questions = []
     results, prompts = {}, {}
     items = await conn.fetch("""
@@ -176,24 +187,33 @@ async def get_completed(conn, run_id):
             **item["question_metadata"], "question_id": int(key), "question": item["question_text"],
             "category": item["subject"], "options": item["options"], "answer": item["correct_option"],
         })
-        results[key] = {
-            **item["metadata"]["result"], "status": item["status"],
-            "selected_option": item["selected_option"], "correct": item["correct"],
-        }
+        if item["status"] != "pending":
+            results[key] = {
+                **item["metadata"]["result"], "status": item["status"],
+                "selected_option": item["selected_option"], "correct": item["correct"],
+            }
         prompts[key] = item["metadata"]["prompt"]
-    attempts, votes = [], defaultdict(list)
+    attempts, votes, debates = [], defaultdict(list), defaultdict(list)
     rows = await conn.fetch("""
         SELECT a.response_text, a.metadata
         FROM evaluation.model_attempts a
         JOIN evaluation.multiple_choice_results r ON r.id = a.multiple_choice_result_id
-        WHERE r.run_id = $1 ORDER BY (a.metadata->>'sequence')::integer
+        WHERE r.run_id = $1 ORDER BY (a.metadata->>'sequence')::integer, a.id
     """, run_id)
     for call in rows:
         attempt = dict(call["metadata"]["attempt"])
+        content_key = call["metadata"].get("content_key", "response")
         if call["response_text"] is not None:
-            attempt["response"] = call["response_text"]
+            attempt[content_key] = call["response_text"]
         attempts.append(attempt)
-        if attempt["status"] != "error":
-            votes[str(attempt["question_id"])].append(attempt)
-    return {**run, "questions": questions, "results": results, "prompts": prompts,
-            "attempts": attempts, "votes": dict(votes)}
+        qid = str(attempt["question_id"])
+        if run["mode"] == "voting" and attempt["status"] != "error":
+            votes[qid].append(attempt)
+        if live and call["metadata"].get("turn"):
+            debates[qid].append(remaining(attempt, {"status", "question_id", "started_at", "stage_position", "request"}))
+    run.update(questions=questions, results=results, prompts=prompts, attempts=attempts)
+    if run["mode"] == "voting":
+        run["votes"] = dict(votes)
+    elif live and run["mode"] != "single":
+        run["debates"] = dict(debates)
+    return run
