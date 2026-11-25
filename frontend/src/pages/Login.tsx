@@ -3,13 +3,15 @@
 // These transcripts (availabile in docs/genai_prompts/task_83_claude_prompts.md) 
 // documents the GenAI interaction that led to my code.
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { apiUrl } from '../useDebate';
+import { saveForecastingSession } from '../forecastingSession';
 
 function Login() {
   const [pin, setPin] = useState('');
   const [error, setError] = useState('');
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -21,12 +23,17 @@ function Login() {
         body: JSON.stringify({ pin }),
       });
       if (!response.ok) {
-        setError(response.status === 401 ? 'Incorrect PIN.' : 'Login failed. Please try again.');
+        if (response.status === 429) {
+          setError('Too many incorrect PIN attempts. Try again in a few minutes.');
+        } else {
+          setError(response.status === 401 ? 'Incorrect PIN.' : 'Login failed. Please try again.');
+        }
         return;
       }
-      //if a user is authenticated is stored in their browser's local storage so it persist on refresh/reopen
+      const { forecasting_token, forecasting_expires_at } = await response.json();
       localStorage.setItem('authed', '1');
-      navigate('/', { replace: true });
+      saveForecastingSession(forecasting_token, forecasting_expires_at);
+      navigate(searchParams.get('return') === 'forecasting' ? '/forecasting-evaluation' : '/', { replace: true });
     } catch {
       setError('Could not reach the server.');
     }

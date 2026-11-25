@@ -21,6 +21,7 @@ Transcript:  docs/genai_prompts/ne-collaborationroom-saving.md
 
 
 import asyncio
+from collections import deque
 import json
 import subprocess
 import sys
@@ -78,6 +79,40 @@ class LoginTest(unittest.TestCase):
             #if the pin is not set (then something went wrong). 
             #should return a 401 response still though since the user is unauthenticated.
             self.assertEqual(self.client.post('/login', json={'pin': ''}).status_code, 401)
+
+
+    def test_paid_forecasting_launch_requires_verified_unexpired_sign_in(self):
+        path = '/forecasting/runs/' + '0' * 32 + '/resume'
+        with patch.dict('os.environ', {
+            'SITE_PIN': '123456', 'FORECASTING_SITE_PAID': '1',
+            'FORECASTING_SESSION_SECRET': 'test-signing-key' * 4,
+        }, clear=True), patch('site_session._failures', deque()), patch(
+            'site_session.time.time', return_value=1000,
+        ) as clock:
+            self.assertTrue(self.client.get('/forecasting').json()['paid_sign_in_required'])
+            self.assertEqual(self.client.post(path, json={}).status_code, 401)
+            response = self.client.post('/login', json={'pin': '123456'})
+            token = response.json()['forecasting_token']
+            self.assertEqual(response.headers['cache-control'], 'no-store')
+            self.assertEqual(self.client.post(path, json={}, headers={
+                'Authorization': 'Bearer ' + token[:-2],
+            }).status_code, 401)
+            headers = {'Authorization': 'Bearer ' + token}
+            # Accepted by the guard, then the nonexistent run returns 404.
+            self.assertEqual(self.client.post(path, json={}, headers=headers).status_code, 404)
+            clock.return_value = response.json()['forecasting_expires_at']
+            self.assertEqual(self.client.post(path, json={}, headers=headers).status_code, 401)
+
+    def test_paid_site_fails_closed_and_limits_pin_guesses(self):
+        path = '/forecasting/runs/' + '0' * 32 + '/resume'
+        with patch.dict('os.environ', {
+            'SITE_PIN': '123456', 'FORECASTING_SITE_PAID': '1', 'FORECASTING_ALLOW_PAID': '1',
+        }, clear=True), patch('site_session._failures', deque()), patch('site_session.LOGIN_FAILURE_LIMIT', 2):
+            self.assertFalse(self.client.get('/forecasting').json()['live_execution_enabled'])
+            self.assertEqual(self.client.post(path, json={}).status_code, 503)
+            for _ in range(2):
+                self.assertEqual(self.client.post('/login', json={'pin': '000000'}).status_code, 401)
+            self.assertEqual(self.client.post('/login', json={'pin': '123456'}).status_code, 429)
 
 
 class DebateTest(unittest.TestCase):

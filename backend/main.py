@@ -38,7 +38,7 @@ import asyncpg
 import litellm
 
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from litellm import acompletion
@@ -48,6 +48,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from db import debates
 from providers import api_key_name, ALLOWED_MODELS
+import site_session
 
 # for question generation endpoints
 from question_generator import router as question_router
@@ -144,7 +145,7 @@ app.add_middleware(
         "http://127.0.0.1:4173",
     ],
     allow_methods=["GET", "POST"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "Authorization"],
     allow_credentials=False,
 )
 
@@ -235,11 +236,10 @@ class LoginRequest(BaseModel):
 
 
 @app.post("/login")
-def login(request: LoginRequest):
-    site_pin = os.getenv("SITE_PIN", "")
-    if not site_pin or request.pin != site_pin:
-        raise HTTPException(status_code=401, detail="Incorrect PIN.")
-    return {"status": "ok"}
+def login(request: LoginRequest, response: Response):
+    site_session.verify_pin(request.pin)
+    response.headers["Cache-Control"] = "no-store"
+    return {"status": "ok", **(site_session.issue() or {})}
 
 
 class DebateRequest(DebateSettings):

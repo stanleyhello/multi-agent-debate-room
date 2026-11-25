@@ -236,3 +236,35 @@ test('Revision + Average reopens both rounds, their explanations and the revised
   await expect(page.getByText('Agent 2 initial: 70.0% · Second initial evidence.', { exact: true })).toBeVisible();
   await expect(page.getByText('Agent 2 revised: 60.0% · Second revision reason.', { exact: true })).toBeVisible();
 });
+
+test('paid launch sends the session issued by PIN sign-in', async ({ page }) => {
+  test.skip(Boolean(process.env.FRONTEND_URL), 'Exercises the local authenticated launch flow without model calls.');
+  let authorization;
+  await page.route('**/login', route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    return route.fulfill({ json: { status: 'ok', forecasting_token: 'test-token',
+      forecasting_expires_at: Math.floor(Date.now() / 1000) + 3600 } });
+  });
+  await page.route(/\/forecasting(?:\/|$)/, route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/dataset')) return route.fulfill({ json: dataset });
+    if (path.endsWith('/resume')) {
+      authorization = route.request().headers().authorization;
+      return route.fulfill({ status: 202, json: { ...run, status: 'running' } });
+    }
+    return route.fulfill({ json: path.includes('/runs/') ? run : {
+      runs: [run], live_execution_enabled: true, paid_sign_in_required: true,
+    } });
+  });
+  await page.goto('/forecasting-evaluation');
+  await page.getByLabel('Saved runs').selectOption(run.id);
+  await expect(page.getByRole('button', { name: 'Start pilot', exact: true })).toBeDisabled();
+  await page.getByRole('link', { name: 'Sign in to launch paid forecasts' }).click();
+  await page.getByLabel('6-digit PIN').fill('123456');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page).toHaveURL(/\/forecasting-evaluation$/);
+  await page.getByLabel('Saved runs').selectOption(run.id);
+  await page.getByRole('button', { name: 'Start pilot', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Running…' })).toBeDisabled();
+  expect(authorization).toBe('Bearer test-token');
+});
