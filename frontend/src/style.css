@@ -350,6 +350,16 @@ body {
   color: #14573a;
 }
 
+.debate-archive .page-badge.archive-format-mmlu {
+  background-image: linear-gradient(135deg, #eee8ff, #d5c6fa);
+  color: #46267d;
+}
+
+.debate-archive .page-badge.archive-format-forecasting {
+  background-image: linear-gradient(135deg, #e2f3ff, #b8ddf9);
+  color: #174d73;
+}
+
 .app-page .page-badge {
   display: inline-flex;
   align-items: center;
@@ -533,15 +543,181 @@ body {
   border-color: #7189ac;
 }
 
-.debate-archive .archive-top {
+.debate-archive .archive-evaluation-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 16px;
+  align-items: center;
+}
+
+.debate-archive .archive-evaluation-model {
+  display: block;
+  margin-top: 4px;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.debate-archive .archive-evaluation-status {
+  text-transform: capitalize;
+}
+
+.debate-archive .archive-evaluation-score {
+  display: grid;
+  justify-items: end;
+  color: #616973;
+  font-size: .85rem;
+}
+
+.debate-archive .archive-evaluation-score strong {
+  color: #192841;
+  font-size: 1.25rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 480px) {
+  .debate-archive .archive-evaluation-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .debate-archive .archive-evaluation-score {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+}
+
+.debate-archive .archive-run-settings {
+  margin-top: 16px;
+}
+
+.debate-archive .archive-run-settings .archive-stats {
+  margin-top: 8px;
+}
+
+.debate-archive .archive-batch-settings {
+  margin-top: 12px;
+}
+
+.debate-archive .archive-batch-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 10px 14px;
+  margin: 10px 0 12px;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+
+.debate-archive .archive-batch-fields dt {
+  color: #566174;
+  font-size: .8rem;
+}
+
+.debate-archive .archive-batch-fields dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.debate-archive .archive-batch-actions,
+.debate-archive .archive-batch-pagination {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 12px 0;
+  font-size: .9rem;
+}
+
+.debate-archive .archive-batch-pagination .page-button {
+  padding: 5px 10px;
+}
+
+.debate-archive .archive-batch-questions {
+  margin-top: 18px;
+}
+
+.debate-archive .archive-batch-questions .archive-transcript-head {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.debate-archive .archive-batch-questions label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: .85rem;
+}
+
+.debate-archive .archive-batch-questions select {
+  max-width: 100%;
+  padding: 4px 8px;
+  border: 1px solid #bfc6cd;
+  border-radius: 4px;
+  background: white;
+  color: inherit;
+}
+
+.debate-archive .archive-batch-question {
+  margin: 8px 0;
+  overflow-wrap: anywhere;
+  border: 1px solid #dce0e4;
+  border-radius: 6px;
+}
+
+.debate-archive .archive-batch-question > summary {
+  padding: 8px 10px;
+  cursor: pointer;
+}
+
+.debate-archive .archive-batch-question-text {
+  font-weight: 600;
+}
+
+.debate-archive .archive-batch-question-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 4px 0 0 16px;
+  color: #566174;
+  font-size: .85rem;
+}
+
+.debate-archive .archive-batch-question-body {
+  padding: 10px;
+  border-top: 1px solid #dce0e4;
+}
+
+.debate-archive .archive-batch-question-body .archive-batch-fields {
+  grid-template-columns: 1fr;
+}
+
+.debate-archive .page-badge.archive-result-correct,
+.debate-archive .page-badge.archive-result-scored {
+  background: #e8f5ee;
+  color: #14573a;
+}
+
+.debate-archive .page-badge.archive-result-incorrect,
+.debate-archive .page-badge.archive-result-invalid,
+.debate-archive .page-badge.archive-result-error {
+  background: #fff0ee;
+  color: #972b20;
+}
+
+.debate-archive .archive-top {
+  display: flex;
   align-items: flex-start;
-  gap: 6px 8px;
+  gap: 8px;
+}
+
+.debate-archive .archive-top .archive-format-badges {
+  max-width: 60%;
 }
 
 .debate-archive .archive-question {
-  flex: 1 1 14rem;
+  flex: 1;
   min-width: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -647,10 +823,12 @@ body {
   gap: 8px;
 }
 
-.debate-archive .archive-detail-badges {
+.debate-archive .archive-format-badges {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
+  margin-inline-start: auto;
 }
 
 .debate-archive.archive-detail header {

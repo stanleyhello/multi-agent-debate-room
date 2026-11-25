@@ -3,6 +3,7 @@
  * The API owns inference, scoring and persistence; this component polls saved state.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { useSavedRunLink } from './useSavedRunLink';
 import DebateControls from './DebateControls';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
@@ -50,6 +51,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const selected = useRef(null);
+  const { linkedRunId, updateRunLink } = useSavedRunLink(run?.id, !unscored);
   const multiAgent = isMultiAgent(evaluationMode);
   const settingsReady = debate && settingsMode === evaluationMode;
   const resultFormat = run?.mode === 'voting' ? 'Voting' : run?.mode === 'convergence' ? 'Convergence' : 'Debate';
@@ -64,6 +66,9 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   }
 
   useEffect(() => { refresh().catch(err => setError(err.message)); }, []);
+  useEffect(() => {
+    if (linkedRunId && selected.current !== linkedRunId) void act(() => openRun(linkedRunId));
+  }, [linkedRunId]);
   useEffect(() => {
     if (!unscored || !questionSet) return;
     setSourceRun(''); setSourceLimit(''); setSubject(''); setCount(50);
@@ -113,7 +118,10 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   async function openRun(id) {
     selected.current = id;
     const loaded = await request(`/${id}`);
-    if (selected.current === id) setRun(loaded);
+    if (selected.current === id) {
+      setRun(loaded);
+      updateRunLink(id);
+    }
   }
 
   async function start(event) {
@@ -136,6 +144,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
       });
       selected.current = created.id;
       setRun(created);
+      updateRunLink(created.id);
       await refresh();
       if (prepare) setNotice(`Prepared ${created.summary.total} unique questions. No model requests have started.`);
     });
@@ -299,7 +308,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
       </select></label>
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Refresh saved runs</button>
     </div>
-    {run && <article className="evaluation-results">
+    {run && <article id={unscored ? undefined : "saved-run"} className="evaluation-results">
       <h2>Evaluation results</h2>
       {run.archive_only && <p className="hint">Imported from PostgreSQL · read-only archive</p>}
       {run.judge_prompt_variant && <p>Judge prompt trial: <strong>{run.judge_prompt_variant.replaceAll('_', ' ')}</strong></p>}
@@ -321,6 +330,10 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
       <p><strong>Accuracy: {percent(run.summary.accuracy)}</strong> · {run.summary.correct} correct
         · {run.summary.invalid} invalid answers · {run.summary.total_tokens.toLocaleString()} recorded tokens
         · {(run.summary.latency_ms / 1000).toFixed(1)} seconds of recorded requests</p>
+      {run.status === 'completed' && run.summary.total > 0 && <p>
+        <strong>Sample accuracy: {percent(run.summary.sample_accuracy ?? run.summary.correct / run.summary.total)}</strong>
+        {' '}· {run.summary.correct} of {run.summary.total} sampled questions correct
+      </p>}
       <p className="hint">Accuracy includes invalid answers as wrong and excludes API errors and unfinished questions.
         Failed requests may have unreported token usage. Subject scores from small samples are preliminary.</p>
       {run.summary.accuracy_interval && <p>Approximate 95% accuracy interval: <strong>
