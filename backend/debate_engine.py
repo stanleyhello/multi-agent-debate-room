@@ -512,7 +512,8 @@ def provider_error(error, model):
             True,
         )
     messages = {
-        400: "Provider rejected the request settings. Structured answers require a compatible JSON-schema endpoint.",
+        400: f"{model} rejected the request settings (HTTP 400). Check that it supports the temperature, "
+             "output limit and answer format; structured answers require a compatible JSON-schema endpoint.",
         401: f"{model} rejected the API key. Check backend/.env and try again.",
         402: "Provider credits or spending limit reached.",
         403: f"Access denied for {model}. Check model permissions or enabled APIs.",

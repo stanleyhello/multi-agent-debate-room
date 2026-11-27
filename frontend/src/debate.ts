@@ -70,6 +70,9 @@ export const AVAILABLE_MODELS = [
   { id: 'gemini/gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Google)' },
 ];
 
+// OpenAI reasoning models reject every temperature except 1; backend/providers.py enforces the same list.
+export const TEMPERATURE_ONE_MODELS = new Set(['gpt-6-luna', 'gpt-6-sol']);
+
 export function getModelLabel(modelId?: string) {
   return AVAILABLE_MODELS.find(model => model.id === modelId)?.label ?? modelId;
 }

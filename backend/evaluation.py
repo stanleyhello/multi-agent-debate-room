@@ -28,7 +28,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, model_validator
 from question_generator import DEFAULT_QUESTION_COUNT, MAX_QUESTION_COUNT, QuestionSet, normalize as normalize_question
-from providers import api_key_name
+from providers import api_key_name, temperature_error
 from answer_format import (STRUCTURED_VERSION, decode as decode_answer,
                            request_settings as answer_settings, visible as visible_answer)
 from debate_engine import (DebateSettings, MultipleChoiceProtocol, debate_events, prediction,
@@ -42,6 +42,8 @@ COMPARISON_MODES = (*MULTI_AGENT_MODES, 'voting')
 
 DATASET = "TIGER-Lab/MMLU-Pro"
 BALANCED_DATASET = "generated-50-50"
+MAX_REPETITIONS = 500
+TRIAL_FIELDS = ("source_question_id", "repetition", "roles_swapped")
 PROMPT_VERSION = "mmlu-pro-zero-shot-v3"
 INSTRUCTIONS = mmlu_instructions(independent=True)
 LETTERS = "ABCDEFGHIJ"
@@ -188,6 +190,97 @@ def selection_summary(questions, results):
             "valid_rate": valid / len(questions) if questions else None}
 
 
+def wilson_interval(successes, n):
+    if not n:
+        return None
+    p = successes / n
+    z = 1.959963984540054
+    denominator = 1 + z * z / n
+    center = (p + z * z / (2 * n)) / denominator
+    half_width = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denominator
+    return {"method": "wilson", "level": 0.95, "lower": max(0, center - half_width),
+            "upper": min(1, center + half_width)}
+
+
+def binomial_p_value(successes, n):
+    """Exact two-sided binomial test against an even 50% split."""
+    if not n:
+        return None
+    tail = min(successes, n - successes)
+    return min(1.0, 2 * sum(math.comb(n, k) for k in range(tail + 1)) / 2 ** n)
+
+
+def repetitions(run):
+    return run.get("configuration", {}).get("repetitions", 1)
+
+
+def repeat_trials(question, count):
+    # Even repetitions swap debater models so model strength is not confounded with
+    # Agent A's free choice of position and opening turn.
+    return [{**question, "question_id": trial, "source_question_id": question["question_id"],
+             "repetition": trial, "roles_swapped": trial % 2 == 0} for trial in range(1, count + 1)]
+
+
+def base_questions(run):
+    """Return the sampled questions, collapsing repeated-debate trials to their source question."""
+    if repetitions(run) <= 1:
+        return run["questions"]
+    unique = {}
+    for question in run["questions"]:
+        unique.setdefault(question["source_question_id"], {
+            **{k: v for k, v in question.items() if k not in TRIAL_FIELDS},
+            "question_id": question["source_question_id"]})
+    return list(unique.values())
+
+
+def win_record(wins, n):
+    return {"wins": wins, "losses": n - wins, "decided": n, "win_rate": wins / n if n else None,
+            "interval": wilson_interval(wins, n), "p_value": binomial_p_value(wins, n)}
+
+
+def repetition_summary(run):
+    """Judge-decided wins when one debate question is repeated with alternating debater roles."""
+    debate = run["configuration"]["debate"]
+    first, second = debate["agent_a_model"], debate["agent_b_model"]
+    trials = []
+    for question in run["questions"]:
+        result = run["results"].get(str(question["question_id"]))
+        if not result or result.get("status") == "error":
+            continue
+        swapped = question.get("roles_swapped", False)
+        winner = None
+        if result.get("status") == "answered" and result.get("selected_option"):
+            winner = next((role for role, key in (("Agent A", "agent_a_answer"), ("Agent B", "agent_b_answer"))
+                           if result.get(key) == result["selected_option"]), None)
+        trials.append({"repetition": question["repetition"], "winner": winner,
+                       "models": {"Agent A": second if swapped else first, "Agent B": first if swapped else second}})
+    decided = sorted((t for t in trials if t["winner"]), key=lambda t: t["repetition"])
+    models = []
+    if first != second:
+        for model in (first, second):
+            entry = {"model": model, **win_record(
+                sum(t["models"][t["winner"]] == model for t in decided), len(decided))}
+            for role, key in (("Agent A", "as_agent_a"), ("Agent B", "as_agent_b")):
+                played = [t for t in decided if t["models"][role] == model]
+                wins = sum(t["winner"] == role for t in played)
+                entry[key] = {"wins": wins, "decided": len(played),
+                              "win_rate": wins / len(played) if played else None}
+            models.append(entry)
+    roles = {role: win_record(sum(t["winner"] == role for t in decided), len(decided))
+             for role in ("Agent A", "Agent B")}
+    # Running rates in repetition order show whether the estimate settles as trials accumulate.
+    won = (lambda t: t["models"][t["winner"]] == first) if first != second else (lambda t: t["winner"] == "Agent A")
+    step = math.ceil(len(decided) / 10) if decided else 1
+    stability = []
+    for k in sorted({min(len(decided), step * i) for i in range(1, 11)} if decided else ()):
+        wins = sum(won(t) for t in decided[:k])
+        stability.append({"decided": k, "wins": wins, "win_rate": wins / k, "interval": wilson_interval(wins, k)})
+    return {"repetitions": len(run["questions"]), "completed": len(trials), "decided": len(decided),
+            "undecided": len(trials) - len(decided), "pending": len(run["questions"]) - len(trials),
+            "role_assignment": "alternating", "models": models, "roles": roles,
+            "stability_basis": first if first != second else "Agent A", "stability": stability}
+
+
 def summary(run):
     results = list(run["results"].values())
     answered = [r for r in results if r["status"] != "error"]
@@ -203,16 +296,7 @@ def summary(run):
             subject["correct"] += bool(result.get("correct"))
     for subject in subjects.values():
         subject["accuracy"] = subject["correct"] / subject["answered"] if subject["answered"] else None
-    interval = None
-    if answered:
-        n = len(answered)
-        p = correct / n
-        z = 1.959963984540054
-        denominator = 1 + z * z / n
-        center = (p + z * z / (2 * n)) / denominator
-        half_width = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denominator
-        interval = {"method": "wilson", "level": 0.95, "lower": max(0, center - half_width),
-                    "upper": min(1, center + half_width)}
+    interval = wilson_interval(correct, len(answered))
     output = {"total": len(run["questions"]), "answered": len(answered), "correct": correct,
             "invalid": sum(r["status"] == "invalid" for r in answered),
             "errors": sum(r["status"] == "error" for r in results),
@@ -238,6 +322,8 @@ def summary(run):
             subject.pop("accuracy")
             subject.update(selection_summary(
                 [q for q in run["questions"] if q["category"] == name], run["results"]))
+    if repetitions(run) > 1:
+        output["repetition"] = repetition_summary(run)
     return output
 
 
@@ -301,12 +387,21 @@ class EvaluationRequest(BaseModel):
 
 class BalancedEvaluationRequest(EvaluationRequest):
     count: int = Field(default=DEFAULT_QUESTION_COUNT, ge=1, le=MAX_QUESTION_COUNT, strict=True)
+    repetitions: int = Field(default=1, ge=1, le=MAX_REPETITIONS, strict=True)
 
     @model_validator(mode='after')
     def mode_settings(self):
         if self.mode in MULTI_AGENT_MODES and self.debate is None:
             self.debate = balanced_settings(self.mode)
         return super().mode_settings()
+
+    @model_validator(mode='after')
+    def repetition_settings(self):
+        if self.repetitions > 1 and self.mode != 'debate':
+            raise ValueError('Repetitions are available only for the Debate format.')
+        if self.repetitions > 1 and self.baseline_run_id:
+            raise ValueError('Repeated debates do not use a single-agent baseline.')
+        return self
 
 
 def create_run(request, unscored=False):
@@ -319,13 +414,14 @@ def create_run(request, unscored=False):
     if unscored and request.exclude_run_ids:
         raise HTTPException(422, "Reuse a saved 50/50 sample instead of excluding runs.")
     baseline_id = request.baseline_run_id
+    repeat = getattr(request, "repetitions", 1)
     provenance = None
     if request.source_run_id:
         source = get_run(request.source_run_id)
         if is_unscored(source) != unscored:
             raise HTTPException(422, "Source sample belongs to a different evaluation dataset.")
         provenance = source.get("question_set")
-        questions = source["questions"]
+        questions = base_questions(source)
         if request.source_limit is not None:
             if request.source_limit > len(questions):
                 raise HTTPException(422, 'Pilot subset exceeds the source sample size.')
@@ -333,7 +429,7 @@ def create_run(request, unscored=False):
         revision = source["revision"]
         config.update(count=len(questions), seed=source["configuration"]["seed"],
                       subjects=source["configuration"]["subjects"])
-        if request.mode in COMPARISON_MODES and baseline_id is None:
+        if request.mode in COMPARISON_MODES and baseline_id is None and repeat == 1:
             if source.get('mode', 'single') == 'single' and source['status'] == 'completed':
                 baseline_id = source['id']
             else:
@@ -376,6 +472,8 @@ def create_run(request, unscored=False):
             raise HTTPException(422, f"Only {len(pool)} questions match these subjects.")
         questions = random.Random(request.seed).sample(pool, request.count)
         revision = bundle["revision"]
+    if repeat > 1 and len(questions) != 1:
+        raise HTTPException(422, "Repeated debates use exactly one question. Set Questions to 1 or choose a one-question sample.")
     if baseline_id:
         baseline = get_run(baseline_id)
         if is_unscored(baseline) != unscored:
@@ -393,15 +491,16 @@ def create_run(request, unscored=False):
     sample_path = root() / "samples" / f"{sample_id}.json"
     if not sample_path.exists():
         write(sample_path, sample)
+    trials = repeat_trials(questions[0], repeat) if repeat > 1 else questions
     run = {"id": uuid4().hex, "created_at": now(), "status": "pending", "error": None,
            "mode": request.mode, "baseline_run_id": baseline_id,
            "dataset": dataset, "revision": revision, "split": "test", "sample_id": sample_id,
            "prompt_version": PROMPT_VERSION, "instructions": INSTRUCTIONS, "shots": 0,
            "answer_parser_version": ANSWER_PARSER_VERSION,
-           "configuration": config, "question_ids": [q["question_id"] for q in questions],
+           "configuration": config, "question_ids": [q["question_id"] for q in trials],
            "request_settings": {"num_retries": 0, "timeout": REQUEST_TIMEOUT_SECONDS},
-           "questions": questions, "results": {}, "attempts": []}
-    run["prompts"] = {str(q["question_id"]): prompt(q) for q in questions}
+           "questions": trials, "results": {}, "attempts": []}
+    run["prompts"] = {str(q["question_id"]): prompt(q) for q in trials}
     if request.mode == 'voting':
         run['votes'] = {}
         config['tie_breaker'] = 'seeded-random-sha256-v1'
@@ -466,7 +565,8 @@ def safe_error(error):
     if status == 429:
         return "Provider rate limit reached. Resume later."
     if status == 400:
-        return "Provider rejected the request settings. Structured answers require a compatible JSON-schema endpoint."
+        return ("Provider rejected the request settings (HTTP 400). Check that the model supports the temperature, "
+                "output limit and answer format; structured answers require a compatible JSON-schema endpoint.")
     category = error_details(error)['category']
     if category == 'timeout':
         return "Timed out waiting for the model provider. Completed answers are saved; resume to retry unfinished questions."
@@ -590,6 +690,9 @@ async def request_debate(run, question, complete, save):
     qid = str(question['question_id'])
     history = run.setdefault('debates', {}).get(qid, [])
     config = DebateSettings.model_validate(run['configuration']['debate'])
+    if question.get('roles_swapped'):
+        config = config.model_copy(update={'agent_a_model': config.agent_b_model,
+                                           'agent_b_model': config.agent_a_model})
 
     def checkpoint(turns):
         run['debates'][qid] = list(turns)
@@ -679,6 +782,8 @@ async def request_debate(run, question, complete, save):
                           resolution='judge', judge_used=True)
     result['agent_a_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent A' and t['valid']), None)
     result['agent_b_answer'] = next((t['selected_option'] for t in turns if t['speaker'] == 'Agent B' and t['valid']), None)
+    if 'repetition' in question:
+        result.update(agent_a_model=config.agent_a_model, agent_b_model=config.agent_b_model)
     attempts = [a for a in run['attempts'] if a['question_id'] == question['question_id']]
     result['usage'] = {'total_tokens': sum((a.get('usage') or {}).get('total_tokens', 0) or 0 for a in attempts)}
     result['latency_ms'] = sum(a['latency_ms'] for a in attempts)
@@ -856,6 +961,14 @@ def router(complete, allowed_models, unscored=False):
             return {config['debate'][key] for key in ('agent_a_model', 'agent_b_model', 'judge_model')}
         return {config['model']}
 
+    def check_temperature(config):
+        called = models_for(config)
+        if config.get('mode') == 'collaborative_convergence':
+            called = {config['debate']['agent_a_model'], config['debate']['agent_b_model']}
+        message = temperature_error(called, config['temperature'])
+        if message:
+            raise HTTPException(422, message)
+
     def start(run):
         handle = lock(run_path(run["id"]).with_suffix(".lock"))
         try:
@@ -909,11 +1022,13 @@ def router(complete, allowed_models, unscored=False):
     def new_run(request):
         for model in models_for(request.model_dump()):
             check_model(model)
+        check_temperature(request.model_dump())
         return start(create_run(request, unscored=unscored))
 
     def prepare_run(request):
         if not models_for(request.model_dump()) <= set(allowed_models):
             raise HTTPException(422, "Unsupported model.")
+        check_temperature(request.model_dump())
         return public_run(create_run(request, unscored=unscored))
 
     if unscored:
@@ -942,6 +1057,7 @@ def router(complete, allowed_models, unscored=False):
         run = scoped_run(run_id)
         for model in models_for(run['configuration']):
             check_model(model)
+        check_temperature(run['configuration'])
         if run["status"] == "completed":
             raise HTTPException(409, "This run is already complete.")
         return start(run)
@@ -979,12 +1095,14 @@ def router(complete, allowed_models, unscored=False):
     @api.get("/{run_id}/sample")
     async def export_sample(run_id: str):
         run = scoped_run(run_id)
-        output = {k: run[k] for k in ("dataset", "revision", "split", "question_ids", "sample_sha256")}
+        questions = base_questions(run)
+        output = {k: run[k] for k in ("dataset", "revision", "split", "sample_sha256")}
+        output["question_ids"] = [q["question_id"] for q in questions]
         output["sample_id"] = run.get("sample_id")
         output["questions"] = [{k: q[k] for k in ("question_id", "question", "options", "category")}
-                               for q in run["questions"]]
+                               for q in questions]
         if unscored:
-            output.update(scoring="unscored", question_set=run["question_set"], questions=run["questions"])
+            output.update(scoring="unscored", question_set=run["question_set"], questions=questions)
         prefix = "50-50" if unscored else "mmlu"
         return JSONResponse(output, headers={"Content-Disposition": f'attachment; filename="{prefix}-sample-{run_id}.json"'})
 

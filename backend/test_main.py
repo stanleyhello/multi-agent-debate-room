@@ -304,6 +304,19 @@ class DebateTest(unittest.TestCase):
         completion.assert_awaited_once_with(model='gpt-6-luna', messages=[
             {'role': 'system', 'content': 'Agent instructions'}, {'role': 'user', 'content': 'Transcript'}])
 
+    def test_openai_reasoning_models_receive_max_completion_tokens(self):
+        result = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='Argument'))],
+                                 usage=SimpleNamespace(prompt_tokens=1, completion_tokens=1, total_tokens=2))
+        for model, expected in (('gpt-6-sol', {'max_completion_tokens': 64}),
+                                ('openrouter/openai/gpt-oss-20b', {'max_tokens': 64})):
+            with self.subTest(model=model):
+                completion = AsyncMock(return_value=result)
+                with patch('main.acompletion', completion):
+                    asyncio.run(complete(model, 'Agent instructions', 'Transcript', temperature=1, max_tokens=64))
+                settings = completion.call_args.kwargs
+                self.assertEqual({k: v for k, v in settings.items() if k.startswith('max_')}, expected)
+                self.assertEqual(settings['temperature'], 1)
+
     def test_openrouter_models_use_their_own_key_for_all_roles(self):
         for model in ('openrouter/qwen/qwen3.7-flash', 'openrouter/openai/gpt-oss-20b',
                       'openrouter/meta-llama/llama-3.1-8b-instruct'):

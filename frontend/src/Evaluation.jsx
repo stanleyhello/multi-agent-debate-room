@@ -4,12 +4,63 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import DebateControls from './DebateControls';
+import { TEMPERATURE_ONE_MODELS, getModelLabel } from './debate';
 import { DEFAULT_QUESTION_COUNT, MAX_QUESTION_COUNT } from './questionSets';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
+const MAX_REPETITIONS = 500;
 const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
+const range = interval => interval ? `${percent(interval.lower)}–${percent(interval.upper)}` : '—';
+const pValue = value => value == null ? '—' : value < 0.001 ? '< 0.001' : value.toFixed(3);
 const isMultiAgent = mode => mode === 'debate' || mode === 'convergence' || mode === 'collaborative_convergence';
 const hasComparison = mode => isMultiAgent(mode) || mode === 'voting';
+// Repeated debates store one trial per repetition; the reusable sample is still one question.
+const sampleSize = run => run.configuration.repetitions > 1 ? run.configuration.count : run.summary.total;
+const trialWinner = result => result.selected_option === result.agent_a_answer ? result.agent_a_model
+  : result.selected_option === result.agent_b_answer ? result.agent_b_model : null;
+
+function RepeatedDebateStats({ run }) {
+  const stats = run.summary.repetition;
+  const { agent_a_model: first, agent_b_model: second, judge_model: judge } = run.configuration.debate;
+  const question = run.results[0];
+  return <section aria-label="Repeated debate statistics" className="comparison">
+    <h2>Repeated debate statistics{run.status !== 'completed' && ' · provisional'}</h2>
+    {question && <><p className="contribution">{question.question}</p>
+      <ol type="A">{question.options.map((option, i) => <li key={i}>{option}</li>)}</ol></>}
+    <p>{stats.decided} judge decisions · {stats.undecided} invalid debates · {stats.pending} unfinished
+      {' '}· {stats.repetitions} repetitions · Judge: {judge}</p>
+    {stats.models.length ? <div className="table-scroll"><table>
+      <caption>Wins by model</caption>
+      <thead><tr><th>Model</th><th>Wins</th><th>Losses</th><th>Win rate</th><th>95% interval</th>
+        <th>As Agent A</th><th>As Agent B</th><th>p (vs 50%)</th></tr></thead>
+      <tbody>{stats.models.map(m => <tr key={m.model}><td>{m.model}</td><td>{m.wins}</td><td>{m.losses}</td>
+        <td>{percent(m.win_rate)}</td><td>{range(m.interval)}</td>
+        <td>{m.as_agent_a.wins} / {m.as_agent_a.decided}</td><td>{m.as_agent_b.wins} / {m.as_agent_b.decided}</td>
+        <td>{pValue(m.p_value)}</td></tr>)}</tbody>
+    </table></div> : <p className="hint">Both debaters use {first}, so there is no model comparison.
+      The role results below act as a same-model control.</p>}
+    <div className="table-scroll"><table>
+      <caption>Wins by debate role</caption>
+      <thead><tr><th>Role</th><th>Wins</th><th>Win rate</th><th>95% interval</th><th>p (vs 50%)</th></tr></thead>
+      <tbody>{[['Agent A', 'Agent A · chooses first'], ['Agent B', 'Agent B · assigned the other position']].map(([role, label]) =>
+        <tr key={role}><td>{label}</td><td>{stats.roles[role].wins} / {stats.roles[role].decided}</td>
+          <td>{percent(stats.roles[role].win_rate)}</td><td>{range(stats.roles[role].interval)}</td>
+          <td>{pValue(stats.roles[role].p_value)}</td></tr>)}</tbody>
+    </table></div>
+    {stats.stability.length > 0 && <div className="table-scroll"><table>
+      <caption>Win-rate stability · {stats.stability_basis === 'Agent A' ? 'Agent A role' : stats.stability_basis}</caption>
+      <thead><tr><th>First decisions</th><th>Wins</th><th>Win rate</th><th>95% interval</th></tr></thead>
+      <tbody>{stats.stability.map(s => <tr key={s.decided}><td>{s.decided}</td><td>{s.wins}</td>
+        <td>{percent(s.win_rate)}</td><td>{range(s.interval)}</td></tr>)}</tbody>
+    </table></div>}
+    <p className="hint">A win means the judge selected the position that debater defended. Wins are this judge’s
+      verdicts on this one question, not correctness or general model strength. {first !== second &&
+      `${first} plays Agent A in odd repetitions and Agent B in even repetitions. `}Win rates and Wilson intervals
+      use judge decisions only. The exact two-sided binomial test and intervals assume independent repetitions;
+      identical prompts at low temperature can make repetitions near-identical.
+      {(judge === first || judge === second) && ' The judge is also a debater, which can add self-preference bias.'}</p>
+  </section>;
+}
 
 async function evaluationRequest(base, path, body) {
   const response = await fetch(`${apiUrl}${base}${path}`, body === undefined ? {} : {
@@ -38,6 +89,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   const [outputFormat, setOutputFormat] = useState('text');
   const [maxTokens, setMaxTokens] = useState(16384);
   const [concurrency, setConcurrency] = useState(5);
+  const [repetitions, setRepetitions] = useState(1);
   const [sourceRun, setSourceRun] = useState('');
   const [sourceLimit, setSourceLimit] = useState('');
   const [evaluationMode, setEvaluationMode] = useState('single');
@@ -52,7 +104,13 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   const [notice, setNotice] = useState('');
   const selected = useRef(null);
   const multiAgent = isMultiAgent(evaluationMode);
+  const repeating = unscored && evaluationMode === 'debate' && Number(repetitions) > 1;
+  const debateCount = repeating ? Number(repetitions) : Number(count);
   const settingsReady = debate && settingsMode === evaluationMode;
+  const calledModels = !multiAgent ? [model] : !settingsReady ? [] : [debate.agent_a_model, debate.agent_b_model,
+    ...(evaluationMode === 'collaborative_convergence' ? [] : [debate.judge_model])];
+  const temperatureOneModels = [...new Set(calledModels.filter(id => TEMPERATURE_ONE_MODELS.has(id)))];
+  const temperatureConflict = temperatureOneModels.length > 0 && Number(temperature) !== 1;
   const resultFormat = run?.mode === 'voting' ? 'Voting' : run?.mode === 'convergence' ? 'Convergence' : 'Debate';
   const subjects = unscored && sourceRun
     ? Object.keys(runs.find(saved => saved.id === sourceRun)?.summary.subjects || {})
@@ -121,9 +179,10 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
     const prepare = event.nativeEvent.submitter?.value === 'prepare';
     await act(async () => {
       const created = await request(prepare ? '/prepare' : '', {
-        model, count: Number(count), seed: Number(seed),
+        model, count: repeating && !sourceRun ? 1 : Number(count), seed: Number(seed),
         subjects: subject ? [subject] : [], temperature: Number(temperature), max_tokens: Number(maxTokens),
         concurrency: Number(concurrency), ...(sourceRun ? { source_run_id: sourceRun } : {}),
+        ...(repeating ? { repetitions: Number(repetitions) } : {}),
         ...(unscored && !sourceRun ? { question_set: questionSet } : {}),
         ...(outputFormat === 'structured' ? { output_format: 'structured' } : {}),
         ...(sourceRun && sourceLimit ? { source_limit: Number(sourceLimit) } : {}),
@@ -137,7 +196,9 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
       selected.current = created.id;
       setRun(created);
       await refresh();
-      if (prepare) setNotice(`Prepared ${created.summary.total} unique questions. No model requests have started.`);
+      if (prepare) setNotice(created.configuration.repetitions > 1
+        ? `Prepared ${created.summary.total} repetitions of 1 question. No model requests have started.`
+        : `Prepared ${created.summary.total} unique questions. No model requests have started.`);
     });
   }
 
@@ -174,22 +235,24 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
           setSourceRun(id);
           setSourceLimit('');
           const source = runs.find(r => r.id === id);
-          setCount(source?.summary.total ?? (unscored ? questionSet?.questions.length ?? DEFAULT_QUESTION_COUNT : 500));
+          setCount(source ? sampleSize(source) : (unscored ? questionSet?.questions.length ?? DEFAULT_QUESTION_COUNT : 500));
           setSeed(source?.configuration.seed ?? 42);
           setSubject(source?.configuration.subjects?.length === 1 ? source.configuration.subjects[0] : '');
         }}>
         <option value="">Create a new fixed sample</option>
         {runs.map(r => <option key={r.id} value={r.id}>
-          Reuse {r.summary.total} questions · {new Date(r.created_at).toLocaleString()} · {r.id.slice(0, 8)}
+          Reuse {sampleSize(r)} questions · {new Date(r.created_at).toLocaleString()} · {r.id.slice(0, 8)}
         </option>)}
       </select></label>
       {sourceRun && <label>Sample scope<select aria-label="Sample scope" value={sourceLimit} disabled={busy}
         onChange={e => {
           setSourceLimit(e.target.value);
-          setCount(e.target.value ? Number(e.target.value) : runs.find(r => r.id === sourceRun).summary.total);
+          setCount(e.target.value ? Number(e.target.value) : sampleSize(runs.find(r => r.id === sourceRun)));
         }}>
         <option value="">Full saved sample</option>
-        {runs.find(r => r.id === sourceRun)?.summary.total >= 10 && <option value="10">First 10 questions · pilot</option>}
+        {sampleSize(runs.find(r => r.id === sourceRun)) >= 10 && <option value="10">First 10 questions · pilot</option>}
+        {(repeating || sourceLimit === '1') && sampleSize(runs.find(r => r.id === sourceRun)) > 1 &&
+          <option value="1">First question only · repeated debate</option>}
       </select></label>}
       <p className="hint">{unscored ? 'New samples default to all generated questions. ' : 'The baseline defaults to 500 unique questions. '}
         Reusing a saved sample keeps the exact question IDs, order, options, and dataset version, regardless of later dataset updates.</p>
@@ -218,8 +281,8 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         </select></label>
         <label>Questions<input type="number" min="1" max={unscored
           ? (subject ? questionSet?.questions.filter(q => q.category === subject).length : dataset?.test_count) ?? MAX_QUESTION_COUNT
-          : dataset?.test_count || 12032} required value={count}
-          onChange={e => setCount(e.target.value)} disabled={busy || Boolean(sourceRun)} /></label>
+          : dataset?.test_count || 12032} required value={repeating && !sourceRun ? 1 : count}
+          onChange={e => setCount(e.target.value)} disabled={busy || Boolean(sourceRun) || repeating} /></label>
         <label>Sample seed<input type="number" min="0" max="4294967295" required value={seed}
           onChange={e => setSeed(e.target.value)} disabled={busy || Boolean(sourceRun)} /></label>
         <label>Temperature<input type="number" min="0" max="2" step="0.1" required value={temperature}
@@ -228,7 +291,19 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
           onChange={e => setMaxTokens(e.target.value)} disabled={busy} /></label>
         <label>Batch size (concurrent questions)<input type="number" min="1" max="20" required value={concurrency}
           onChange={e => setConcurrency(e.target.value)} disabled={busy} /></label>
+        {unscored && evaluationMode === 'debate' && <label>Repetitions (same question)<input type="number"
+          min="1" max={MAX_REPETITIONS} required value={repetitions}
+          onChange={e => setRepetitions(e.target.value)} disabled={busy} /></label>}
       </div>
+      {temperatureConflict && <p className="error">
+        {temperatureOneModels.map(getModelLabel).join(' and ')} only {temperatureOneModels.length > 1 ? 'support' : 'supports'} temperature 1.
+        Set Temperature to 1; it applies to every model in this run.</p>}
+      {repeating && <p className="hint">Runs one question {repetitions} times to measure how stable debate
+        wins are. The Agent A model plays Agent A in odd repetitions and Agent B in even repetitions, so model
+        strength is not confounded with Agent A’s free choice of position and opening turn. Batch size sets how
+        many repetitions run at once. {sourceRun ? 'The saved sample scope must contain exactly 1 question. '
+          : 'The sample seed picks which generated question is repeated. '}A temperature above 0 makes
+        repetitions more independent; at 0 they may be near-identical.</p>}
       {outputFormat === 'structured' && <p className="hint">Each response must contain one valid answer
         and an explanation. Uses compatible provider endpoints; Llama is routed to CoreWeave.
         Incomplete responses still count as invalid.</p>}
@@ -270,7 +345,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
 
         {settingsReady && <p className="hint">{evaluationMode === 'convergence'
           ? `2 model calls when agents agree; ${2 * Number(debate.rounds) + 1} when they disagree, before retries. Up to ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`
-          : `${2 * Number(debate.rounds) + 1} model calls per question before retries; ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`} Output limit includes reasoning and
+          : `${2 * Number(debate.rounds) + 1} model calls per ${repeating ? 'repetition' : 'question'} before retries; ${debateCount * (2 * Number(debate.rounds) + 1)} calls for this ${repeating ? 'run' : 'sample'}.`} Output limit includes reasoning and
           applies to each call. There is no word limit. Transcript history counts as input, separately from
           the output limit. At most {concurrency} debates run at once.</p>}
       </>}
@@ -286,7 +361,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
               : evaluationMode === 'collaborative_convergence'
                 ? 'Start collaboration test'
                 : evaluationMode === 'debate'
-                  ? 'Start debate evaluation'
+                  ? (repeating ? `Start ${repetitions} repeated debates` : 'Start debate evaluation')
                   : 'Start single-agent test'}
         </button>
         <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit" name="action" value="prepare">
@@ -301,7 +376,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         onChange={e => e.target.value && act(() => openRun(e.target.value))}>
         <option value="">Choose a saved run</option>
         {runs.map(r => <option key={r.id} value={r.id}>
-          {new Date(r.created_at).toLocaleString()} · {r.judge_prompt_variant ? `Judge trial: ${r.judge_prompt_variant}` : r.mode === 'voting' ? `Voting · ${r.configuration.agent_count} agents` : r.mode === 'convergence' ? 'Convergence' : r.mode === 'debate' ? 'Debate' : r.configuration.model} · {r.summary.total} questions · {r.status}
+          {new Date(r.created_at).toLocaleString()} · {r.judge_prompt_variant ? `Judge trial: ${r.judge_prompt_variant}` : r.mode === 'voting' ? `Voting · ${r.configuration.agent_count} agents` : r.mode === 'convergence' ? 'Convergence' : r.mode === 'debate' ? (r.configuration.repetitions > 1 ? `Debate × ${r.configuration.repetitions} repetitions` : 'Debate') : r.configuration.model} · {sampleSize(r)} questions · {r.status}
         </option>)}
       </select></label>
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Refresh saved runs</button>
@@ -340,11 +415,13 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         {' '}· Ties: {run.summary.tie_count ?? 0} · Invalid votes: {run.summary.invalid_votes ?? 0}</p>}
       {run.sample_id && <p className="hint">Fixed sample: <code>{run.sample_id}</code></p>}
       <p className="hint">{isMultiAgent(run.mode) ? `${resultFormat}: ${run.configuration.debate.rounds} rounds · A: ${run.configuration.debate.agent_a_model} · B: ${run.configuration.debate.agent_b_model} · Judge: ${run.configuration.debate.judge_model}` : `Model: ${run.configuration.model}`} · Seed: {run.configuration.seed}
+        {run.configuration.repetitions > 1 && ` · ${run.configuration.repetitions} repetitions, alternating A/B models`}
         · Batch size: {run.configuration.concurrency ?? 1} · Answer format: {run.configuration.output_format ?? 'text'}
         {' '}· Prompt: {run.prompt_version} · {run.shots ?? 0}-shot</p>
       {run.shared_prompt_version && <p className="hint">Shared instructions: {run.shared_prompt_version}
         {' '}· Parser: {run.answer_parser_version}</p>}
       {run.error && <p className="error">{run.error}</p>}
+      {run.summary.repetition && <RepeatedDebateStats run={run} />}
       {comparison && <section aria-label="Baseline comparison" className="comparison">
         <h2>Single agent vs {resultFormat.toLowerCase()} {comparison.provisional && '· provisional'}</h2>
         <p>Same {comparison.total} questions · baseline {comparison.baseline_run_id.slice(0, 8)}</p>
@@ -395,13 +472,13 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         <a href={`${apiUrl}${base}/${run.id}/export`} download>Download results JSON</a>
         <a href={`${apiUrl}${base}/${run.id}/sample`} download>Download question sample</a>
         <button type="button" disabled={busy} onClick={() => {
-          setSourceRun(run.id); setSourceLimit(''); setCount(run.summary.total); setSeed(run.configuration.seed);
+          setSourceRun(run.id); setSourceLimit(''); setCount(sampleSize(run)); setSeed(run.configuration.seed);
           setSubject(run.configuration.subjects.length === 1 ? run.configuration.subjects[0] : '');
           setNotice('This exact sample is selected for your next evaluation. Choose settings above, then prepare or start a new run.');
         }}>Use these questions for another run</button>
       </div>
       {isMultiAgent(run.mode) && Object.entries(run.active_debates || {}).map(([qid, turns]) =>
-        <details key={`active-${qid}`}><summary>Active question {qid} · {turns.length} saved turns</summary>
+        <details key={`active-${qid}`}><summary>Active {run.configuration.repetitions > 1 ? 'repetition' : 'question'} {qid} · {turns.length} saved turns</summary>
           {turns.map(turn => <div key={turn.stage_id}><h3>Round {turn.round} · {turn.speaker}</h3>
             <p className="contribution">{turn.content}</p></div>)}
         </details>)}
@@ -423,9 +500,12 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         <button type="button" disabled={(resultPage + 1) * 25 >= run.results.length} onClick={() => setResultPage(p => p + 1)}>Next answers</button>
       </div>}
       {run.results.slice(resultPage * 25, (resultPage + 1) * 25).map(result => <details key={result.question_id}>
-        <summary>Question {result.question_id} · {result.category} · {result.status === 'error'
+        <summary>{result.repetition
+          ? `Repetition ${result.repetition} · A: ${result.agent_a_model} · B: ${result.agent_b_model}`
+          : `Question ${result.question_id} · ${result.category}`} · {result.status === 'error'
           ? 'Request error' : result.status === 'invalid' ? 'Invalid answer' : unscored
-            ? `Selected ${result.selected_option}` : result.correct ? 'Correct' : 'Incorrect'}</summary>
+            ? `Selected ${result.selected_option}${result.repetition && trialWinner(result) ? ` · Winner: ${trialWinner(result)}` : ''}`
+            : result.correct ? 'Correct' : 'Incorrect'}</summary>
         <p className="contribution">{result.question}</p>
         <ol type="A">{result.options.map((option, i) => <li key={i}>{option}</li>)}</ol>
         <p>Selected: {result.selected_option || '—'}{!unscored && <> · Correct answer: {result.answer}</>}</p>

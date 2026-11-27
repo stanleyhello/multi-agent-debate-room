@@ -46,7 +46,7 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 from db import debates
-from providers import api_key_name, ALLOWED_MODELS
+from providers import api_key_name, provider_settings, ALLOWED_MODELS
 
 # for question generation endpoints
 from question_generator import router as question_router
@@ -270,7 +270,7 @@ async def complete(model, instructions, transcript, include_metadata=False, **se
             {"role": "system", "content": instructions},
             {"role": "user", "content": transcript},
         ],
-        **settings,
+        **provider_settings(model, settings),
     )
     latency_ms = round((time.monotonic() - started) * 1000)
 

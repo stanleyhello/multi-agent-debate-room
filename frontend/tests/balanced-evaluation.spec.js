@@ -169,6 +169,64 @@ test('prepare, resume and reuse a saved sample for unscored comparison after rel
   expect(prepareCount).toBe(2);
 });
 
+test('repeated debate sends one question with repetitions and shows win statistics', async ({ page }) => {
+  const strong = 'gpt-6-sol';
+  const weak = 'gpt-6-luna';
+  const record = (wins, decided, lower, upper, p) => ({
+    wins, losses: decided - wins, decided, win_rate: wins / decided,
+    interval: { method: 'wilson', level: 0.95, lower, upper }, p_value: p,
+  });
+  let saved;
+  await page.route('**/question-evaluations**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/debate-config')) return route.fulfill({ json: debate });
+    if (path === '/question-evaluations' && route.request().method() === 'POST') {
+      const config = route.request().postDataJSON();
+      expect(config).toMatchObject({ mode: 'debate', count: 1, repetitions: 100, concurrency: 5, temperature: 1 });
+      expect(config.debate.agent_a_model).toBe(strong);
+      saved = savedRun({ ...config, count: 1 }, 'c'.repeat(32));
+      saved.summary.total = 100;
+      saved.summary.repetition = {
+        repetitions: 100, completed: 100, decided: 98, undecided: 2, pending: 0,
+        models: [
+          { model: strong, ...record(70, 98, 0.617, 0.784, 0.00003),
+            as_agent_a: { wins: 36, decided: 49 }, as_agent_b: { wins: 34, decided: 49 } },
+          { model: weak, ...record(28, 98, 0.216, 0.383, 0.00003),
+            as_agent_a: { wins: 15, decided: 49 }, as_agent_b: { wins: 13, decided: 49 } },
+        ],
+        roles: { 'Agent A': record(51, 98, 0.422, 0.616, 0.76), 'Agent B': record(47, 98, 0.384, 0.578, 0.76) },
+        stability_basis: strong, stability: [{ decided: 98, wins: 70, win_rate: 70 / 98, interval: { lower: 0.617, upper: 0.784 } }],
+      };
+      Object.assign(saved.results[0], { repetition: 1, agent_a_model: strong, agent_b_model: weak,
+        agent_a_answer: 'A', agent_b_answer: 'B' });
+      return route.fulfill({ status: 201, json: saved });
+    }
+    return route.fulfill({ json: path === '/question-evaluations' ? (saved ? [saved] : []) : saved });
+  });
+  await page.goto('/components');
+  await page.getByLabel('Questions to generate').fill(String(generated.questions.length));
+  await page.getByRole('button', { name: 'Generate Questions', exact: true }).click();
+  await page.getByLabel('Evaluation format').selectOption('debate');
+  await expect(page.getByLabel('Agent A Model')).toBeVisible();
+  await page.getByLabel('Agent A Model').click();
+  await page.getByRole('option', { name: /GPT-6 Sol/i }).click();
+  const temperatureWarning = page.getByText('GPT-6 Sol (OpenAI) and GPT-6 Luna (OpenAI) only support temperature 1.');
+  await expect(temperatureWarning).toBeVisible();
+  await page.getByLabel('Temperature').fill('1');
+  await expect(temperatureWarning).toBeHidden();
+  await page.getByLabel('Repetitions (same question)').fill('100');
+  await expect(page.getByLabel('Questions', { exact: true })).toHaveValue('1');
+  await expect(page.getByLabel('Questions', { exact: true })).toBeDisabled();
+  await expect(page.getByText(/300 calls for this run/)).toBeVisible();
+  await page.getByRole('button', { name: 'Start 100 repeated debates' }).click();
+  const models = page.getByRole('table', { name: 'Wins by model' });
+  await expect(models.getByRole('row', { name: new RegExp(strong) })).toContainText('71.4%');
+  await expect(models.getByRole('row', { name: new RegExp(strong) })).toContainText('61.7%–78.4%');
+  await expect(models.getByRole('row', { name: new RegExp(strong) })).toContainText('< 0.001');
+  await expect(page.getByRole('table', { name: 'Wins by debate role' })).toContainText('51 / 98');
+  await expect(page.getByText(`Repetition 1 · A: ${strong} · B: ${weak} · Selected A · Winner: ${strong}`)).toBeVisible();
+});
+
 test('failed regeneration preserves the selected set and evaluation API errors are visible', async ({ page }) => {
   let attempts = 0;
   await page.route('**/question-evaluations', async route => {

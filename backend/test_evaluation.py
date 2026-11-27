@@ -388,7 +388,7 @@ class EvaluationTest(unittest.TestCase):
             for payload in ({"model": "unsupported"}, {"count": 0}, {"count": 1.5},
                             {"count": 11}, {"count": 1, "subjects": ["unknown"]},
                             {"concurrency": 0}, {"concurrency": 21}, {"concurrency": 1.5}):
-                self.assertEqual(client.post('/evaluations', json=payload).status_code, 422)
+                self.assertEqual(client.post('/evaluations', json={"temperature": 1, **payload}).status_code, 422)
             with patch.dict("os.environ", {"OPENAI_API_KEY": ""}):
                 self.assertEqual(client.post('/evaluations', json={"count": 1}).status_code, 503)
             run = ev.create_run(ev.EvaluationRequest(count=2))
@@ -507,10 +507,11 @@ class EvaluationTest(unittest.TestCase):
         self.bundle['test'] = [row(i) for i in range(700)]
         ev.write(ev.root() / 'dataset.json', self.bundle)
         completion = AsyncMock()
+        model = 'openrouter/qwen/qwen3.7-flash'
         app = FastAPI()
-        app.include_router(ev.router(completion, {'gpt-6-luna'}))
+        app.include_router(ev.router(completion, {model}))
         with TestClient(app) as client, patch.dict('os.environ', {'OPENAI_API_KEY': ''}):
-            response = client.post('/evaluations/prepare', json={})
+            response = client.post('/evaluations/prepare', json={'model': model})
             self.assertEqual(response.status_code, 201)
             prepared = response.json()
             self.assertEqual(prepared['status'], 'pending')
@@ -528,7 +529,7 @@ class EvaluationTest(unittest.TestCase):
             # Exact sample reuse works even if the locally cached dataset disappears.
             (ev.root() / 'dataset.json').unlink()
             response = client.post('/evaluations/prepare', json={
-                'source_run_id': prepared['id'], 'count': 1, 'seed': 99, 'temperature': 0.3})
+                'source_run_id': prepared['id'], 'model': model, 'count': 1, 'seed': 99, 'temperature': 0.3})
             self.assertEqual(response.status_code, 201)
             reused = response.json()
             self.assertNotEqual(reused['id'], prepared['id'])

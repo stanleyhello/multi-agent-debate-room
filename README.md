@@ -458,6 +458,14 @@ evaluation temperature and maximum output tokens apply as usual. It is the defau
 model in the evaluation form and requires no OpenAI API key. Restart the backend
 after editing `backend/.env`.
 
+**GPT-6 Luna and GPT-6 Sol (OpenAI)** accept only temperature 1. Evaluation runs
+(MMLU and 50/50) that call either model, as an evaluator, debater, or judge, must
+use **Temperature 1**, which then applies to every model in the run. The form
+warns and the API rejects other values before saving or resuming a run.
+Collaboration Convergence never calls its judge, so its judge model is exempt.
+These models also reject `max_tokens`, so the backend sends the maximum output
+tokens as `max_completion_tokens`.
+
 1. Click **Import MMLU-Pro**. The backend downloads the official
    [TIGER-Lab/MMLU-Pro](https://huggingface.co/datasets/TIGER-Lab/MMLU-Pro) dataset,
    resolves its current commit, and loads both splits at that pinned revision.

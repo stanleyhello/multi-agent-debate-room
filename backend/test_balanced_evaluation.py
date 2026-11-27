@@ -3,6 +3,7 @@
 import asyncio
 import copy
 import json
+import re
 import tempfile
 import unittest
 from unittest.mock import AsyncMock, patch
@@ -74,7 +75,8 @@ class BalancedEvaluationTest(unittest.TestCase):
         with TestClient(self.app(complete)) as client:
             for size in (1, 12000):
                 with self.subTest(size=size):
-                    response = client.post("/question-evaluations/prepare", json={"question_set": question_set(size)})
+                    response = client.post("/question-evaluations/prepare",
+                                           json={"question_set": question_set(size), "temperature": 1})
                     self.assertEqual(response.status_code, 201)
                     run = response.json()
                     self.assertEqual(run["configuration"]["count"], size)
@@ -128,6 +130,113 @@ class BalancedEvaluationTest(unittest.TestCase):
                                   ("collaborative_convergence", ["A", "A"])):
                 with self.subTest(mode=mode, answers=answers, output_format=output_format):
                     asyncio.run(scenario(mode, answers, output_format))
+
+    def test_repeated_debate_alternates_models_and_reports_win_statistics(self):
+        strong, weak, judge = "gpt-6-sol", "openrouter/openai/gpt-oss-20b", "gpt-6-luna"
+
+        async def scenario():
+            debate = ev.balanced_settings("debate").model_copy(update={
+                "rounds": 1, "agent_a_model": strong, "agent_b_model": weak, "judge_model": judge})
+            run = self.create(mode="debate", count=1, repetitions=5, concurrency=1, debate=debate)
+            self.assertEqual(run["question_ids"], [1, 2, 3, 4, 5])
+            self.assertEqual(len({run["prompts"][str(i)] for i in run["question_ids"]}), 1)
+            judged = 0
+
+            async def complete(model, instructions, transcript, **kwargs):
+                nonlocal judged
+                if model == judge:
+                    judged += 1
+                    if judged == 5:
+                        return "Undecided.", {"total_tokens": 1}, {"finish_reason": "stop"}
+                    # The judge always favors the position the strong model defended.
+                    choice = re.search(rf"\(answer ([AB])\):\nI am {re.escape(strong)}\.", transcript)[1]
+                    return f"Final answer: {choice}", {"total_tokens": 1}, {"finish_reason": "stop"}
+                answer = "B" if "Agent A selected:" in transcript else "A"
+                return f"I am {model}.\nFinal answer: {answer}", {"total_tokens": 1}, {"finish_reason": "stop"}
+
+            with ev.lock(ev.run_path(run["id"]).with_suffix(".lock")) as handle:
+                await ev.execute(run["id"], complete, handle)
+            return ev.get_run(run["id"])
+
+        saved = asyncio.run(scenario())
+        self.assertEqual(saved["status"], "completed")
+        self.assertEqual([saved["debates"][str(i)][0]["model"] for i in range(1, 6)],
+                         [strong, weak, strong, weak, strong])
+        self.assertEqual(saved["results"]["2"]["agent_a_model"], weak)
+        self.assertEqual(saved["results"]["2"]["agent_b_model"], strong)
+        metrics = ev.summary(saved)
+        self.assertEqual(metrics["selection_counts"], {"A": 2, "B": 2})
+        stats = metrics["repetition"]
+        self.assertEqual([stats[k] for k in ("repetitions", "completed", "decided", "undecided", "pending")],
+                         [5, 5, 4, 1, 0])
+        first, second = stats["models"]
+        self.assertEqual((first["model"], first["wins"], first["losses"], first["win_rate"]), (strong, 4, 0, 1.0))
+        self.assertEqual((second["model"], second["wins"], second["win_rate"]), (weak, 0, 0.0))
+        self.assertEqual(first["p_value"], 0.125)
+        self.assertAlmostEqual(first["interval"]["lower"], 0.5101, places=4)
+        self.assertEqual(first["as_agent_a"], {"wins": 2, "decided": 2, "win_rate": 1.0})
+        self.assertEqual(first["as_agent_b"], {"wins": 2, "decided": 2, "win_rate": 1.0})
+        self.assertEqual((stats["roles"]["Agent A"]["wins"], stats["roles"]["Agent A"]["p_value"]), (2, 1.0))
+        self.assertEqual(stats["stability_basis"], strong)
+        self.assertEqual([(s["decided"], s["win_rate"]) for s in stats["stability"]],
+                         [(1, 1.0), (2, 1.0), (3, 1.0), (4, 1.0)])
+
+    def test_repeated_debate_validation_and_reuse_as_one_question_sample(self):
+        with TestClient(self.app()) as client:
+            prepare = lambda **body: client.post("/question-evaluations/prepare",
+                                                 json={"question_set": question_set(), "count": 1, "temperature": 1, **body})
+            for body in ({"mode": "single", "repetitions": 2}, {"mode": "voting", "repetitions": 2},
+                         {"mode": "debate", "repetitions": 0}, {"mode": "debate", "repetitions": 501},
+                         {"mode": "debate", "repetitions": 2, "count": 2},
+                         {"mode": "debate", "repetitions": 2, "baseline_run_id": "a" * 32}):
+                with self.subTest(body=body):
+                    self.assertEqual(prepare(**body).status_code, 422)
+            repeated = prepare(mode="debate", repetitions=3).json()
+            self.assertEqual(repeated["summary"]["total"], 3)
+            self.assertEqual(repeated["summary"]["repetition"]["pending"], 3)
+            single = prepare(mode="single").json()
+            self.assertEqual(repeated["sample_id"], single["sample_id"])
+            sample = client.get(f"/question-evaluations/{repeated['id']}/sample").json()
+            self.assertEqual(sample["question_ids"], single["question_ids"])
+            self.assertFalse(set(ev.TRIAL_FIELDS) & sample["questions"][0].keys())
+            reused = client.post("/question-evaluations/prepare",
+                                 json={"source_run_id": repeated["id"], "temperature": 1}).json()
+            self.assertEqual(reused["question_ids"], single["question_ids"])
+            self.assertEqual(reused["configuration"]["count"], 1)
+            baseline = ev.get_run(single["id"])
+            baseline["status"] = "completed"
+            ev.write(ev.run_path(single["id"]), baseline)
+            response = client.post("/question-evaluations/prepare", json={
+                "source_run_id": single["id"], "mode": "debate", "repetitions": 2, "temperature": 1})
+            self.assertEqual(response.status_code, 201, response.text)
+            self.assertIsNone(response.json()["baseline_run_id"])
+            self.assertEqual(response.json()["question_ids"], [1, 2])
+
+    def test_openai_reasoning_models_require_temperature_one_for_every_called_model(self):
+        with TestClient(self.app()) as client:
+            prepare = lambda **body: client.post("/question-evaluations/prepare",
+                                                 json={"question_set": question_set(), "count": 1, **body})
+            debate = lambda mode, **models: {**ev.balanced_settings(mode).model_dump(), **models}
+            rejected = prepare(model="gpt-6-luna")
+            self.assertEqual(rejected.status_code, 422)
+            self.assertIn("gpt-6-luna only supports temperature 1 (this run uses 0)", rejected.json()["detail"])
+            judged = prepare(mode="debate", temperature=0.7, debate=debate("debate", judge_model="gpt-6-sol"))
+            self.assertEqual(judged.status_code, 422)
+            self.assertIn("gpt-6-sol only supports temperature 1 (this run uses 0.7)", judged.json()["detail"])
+            # Collaboration Convergence never calls its judge.
+            unused_judge = prepare(mode="collaborative_convergence",
+                                   debate=debate("collaborative_convergence", judge_model="gpt-6-sol"))
+            self.assertEqual(unused_judge.status_code, 201, unused_judge.text)
+            accepted = prepare(mode="debate", temperature=1, repetitions=2,
+                               debate=debate("debate", agent_a_model="gpt-6-sol", judge_model="gpt-6-sol"))
+            self.assertEqual(accepted.status_code, 201, accepted.text)
+            legacy = ev.get_run(accepted.json()["id"])
+            legacy["configuration"]["temperature"] = 0
+            ev.write(ev.run_path(legacy["id"]), legacy)
+            with patch.dict("os.environ", {"OPENROUTER_API_KEY": "test-router-key"}):
+                resumed = client.post(f"/question-evaluations/{legacy['id']}/resume")
+            self.assertEqual(resumed.status_code, 422)
+            self.assertEqual(ev.get_run(legacy["id"])["status"], "pending")
 
     def test_resume_keeps_answers_and_records_invalid_and_failed_requests_without_accuracy(self):
         async def scenario():
@@ -185,7 +294,8 @@ class BalancedEvaluationTest(unittest.TestCase):
     def test_api_validation_isolation_exports_and_prepare_without_inference(self):
         complete = AsyncMock()
         with TestClient(self.app(complete)) as client:
-            self.assertEqual(client.post("/question-evaluations/prepare", json={}).status_code, 422)
+            post = lambda path, body: client.post(path, json={"temperature": 1, **body})
+            self.assertEqual(post("/question-evaluations/prepare", {}).status_code, 422)
             data = question_set()
             for change in ("missing", "duplicate-id", "duplicate-text", "same-positions"):
                 invalid = copy.deepcopy(data)
@@ -197,12 +307,12 @@ class BalancedEvaluationTest(unittest.TestCase):
                     invalid["questions"][1]["question"] = invalid["questions"][0]["question"]
                 else:
                     invalid["questions"][0]["position_b"] = invalid["questions"][0]["position_a"]
-                response = client.post("/question-evaluations/prepare", json={"question_set": invalid})
+                response = post("/question-evaluations/prepare", {"question_set": invalid})
                 self.assertEqual(response.status_code, 422, response.text)
             for extra in ({"count": 51}, {"subjects": ["math"]}, {"model": "unsupported"}):
-                self.assertEqual(client.post("/question-evaluations/prepare",
-                                            json={"question_set": data, **extra}).status_code, 422)
-            response = client.post("/question-evaluations/prepare", json={"question_set": data})
+                self.assertEqual(post("/question-evaluations/prepare",
+                                      {"question_set": data, **extra}).status_code, 422)
+            response = post("/question-evaluations/prepare", {"question_set": data})
             self.assertEqual(response.status_code, 201, response.text)
             run = response.json()
             self.assertEqual(run["summary"]["total"], 24)
@@ -214,8 +324,8 @@ class BalancedEvaluationTest(unittest.TestCase):
                 self.assertEqual(client.get(f"/evaluations/{run['id']}{suffix}").status_code, 404)
             for action in ("pause", "resume"):
                 self.assertEqual(client.post(f"/evaluations/{run['id']}/{action}").status_code, 404)
-            self.assertEqual(client.post("/evaluations/prepare", json={"source_run_id": run["id"]}).status_code, 422)
-            self.assertEqual(client.post("/evaluations/prepare", json={"question_set": data}).status_code, 422)
+            self.assertEqual(post("/evaluations/prepare", {"source_run_id": run["id"]}).status_code, 422)
+            self.assertEqual(post("/evaluations/prepare", {"question_set": data}).status_code, 422)
             self.assertEqual(client.post("/question-evaluations/dataset").status_code, 422)
             sample = client.get(f"/question-evaluations/{run['id']}/sample")
             self.assertIn("50-50-sample", sample.headers["content-disposition"])
@@ -225,8 +335,8 @@ class BalancedEvaluationTest(unittest.TestCase):
             exported = client.get(f"/question-evaluations/{run['id']}/export")
             self.assertIn("50-50-", exported.headers["content-disposition"])
             self.assertEqual(exported.json()["scoring"], "unscored")
-            pilot = client.post("/question-evaluations/prepare",
-                                json={"source_run_id": run["id"], "source_limit": 10}).json()
+            pilot = post("/question-evaluations/prepare",
+                         {"source_run_id": run["id"], "source_limit": 10}).json()
             self.assertEqual(pilot["question_ids"], run["question_ids"][:10])
             self.assertEqual(client.get("/evaluations/dataset").json(), {"ready": False})
             settings = client.get("/question-evaluations/debate-config?mode=debate").json()
@@ -238,15 +348,15 @@ class BalancedEvaluationTest(unittest.TestCase):
                                       "options": ["One", "Two"], "category": "math",
                                       "answer": "A", "answer_index": 0})],
             })
-            mmlu = client.post("/evaluations/prepare", json={"count": 1}).json()
+            mmlu = post("/evaluations/prepare", {"count": 1}).json()
             self.assertEqual(len(client.get("/evaluations").json()), 1)
             self.assertEqual(len(client.get("/question-evaluations").json()), 2)
             for suffix in ("", "/sample", "/export", "/comparison"):
                 self.assertEqual(client.get(f"/question-evaluations/{mmlu['id']}{suffix}").status_code, 404)
             for action in ("pause", "resume"):
                 self.assertEqual(client.post(f"/question-evaluations/{mmlu['id']}/{action}").status_code, 404)
-            self.assertEqual(client.post("/question-evaluations/prepare",
-                                        json={"source_run_id": mmlu["id"]}).status_code, 422)
+            self.assertEqual(post("/question-evaluations/prepare",
+                                  {"source_run_id": mmlu["id"]}).status_code, 422)
 
     def test_http_start_pause_resume_and_export_generated_results(self):
         async def scenario():
@@ -261,7 +371,7 @@ class BalancedEvaluationTest(unittest.TestCase):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app(complete)),
                                          base_url="http://test") as client:
                 response = await client.post("/question-evaluations", json={
-                    "question_set": question_set(), "count": 2, "concurrency": 1,
+                    "question_set": question_set(), "count": 2, "concurrency": 1, "temperature": 1,
                 })
                 self.assertEqual(response.status_code, 201, response.text)
                 run_id = response.json()["id"]
