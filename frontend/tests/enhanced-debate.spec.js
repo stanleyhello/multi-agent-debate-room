@@ -79,7 +79,11 @@ test('configuration starts one request and local analysis preserves all settings
   await expect(navigation.getByRole('link', { name: 'Debate', exact: true })).toBeVisible();
   await expect(navigation.getByRole('link', { name: 'Enhanced Debate Room', exact: true })).toHaveCount(0);
   await navigation.getByRole('link', { name: 'Debate', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Debate Configuration', exact: true })).toBeVisible();
+  const setupHeader = page.locator('.debate-room > header');
+  await expect(setupHeader.getByRole('heading', { name: 'Debate Configuration' })).toBeVisible();
+  await expect(setupHeader.locator('p')).toHaveText('Two agents argue opposite sides of your question. See who wins.');
+  await expect(page.getByRole('navigation', { name: 'Enhanced debate steps' })).toHaveCount(0);
+  await expect(page.getByText('A three-step debate workflow', { exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Start Debate', exact: true })).toBeDisabled();
   await page.getByLabel('Word Limit').fill('500');
   for (const [label, option] of [
@@ -91,9 +95,16 @@ test('configuration starts one request and local analysis preserves all settings
     await page.getByRole('combobox', { name: label }).click();
     await page.getByRole('option', { name: option, exact: true }).click();
   }
-  await page.getByLabel('Agent A Prompt').fill(' Support this ');
+  const promptToggle = page.locator('summary').filter({ hasText: /^Custom prompts$/ });
+  const agentPrompt = page.getByLabel('Agent A Prompt');
+  await expect(agentPrompt).toBeHidden();
+  await promptToggle.focus();
+  await page.keyboard.press('Enter');
+  await agentPrompt.fill(' Support this ');
   await page.getByLabel('Agent B Prompt').fill(' Oppose this ');
   await page.getByLabel('Judge Prompt').fill(' Judge this ');
+  await promptToggle.click();
+  await expect(agentPrompt).toBeHidden();
   await startDefaultDebate(page);
   await expect(page.getByRole('status')).toHaveText('Debate complete.');
   await expect(page.getByRole('article', { name: 'Active debate configuration' })).toContainText('First speaker: Agent B');

@@ -309,10 +309,14 @@ test('standard pages share the debate typography, panels and responsive layout',
       expect(await getPageStyles()).toEqual(debateStyles);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       await expect(page.locator('main .container, main .row, main .card, main .btn')).toHaveCount(0);
-      const panel = page.locator('.app-page article, .app-page details').first();
-      await expect(panel).toHaveCSS('border-radius', '8px');
-      await expect(panel).toHaveCSS('border-top-width', '1px');
-      await expect(panel).toHaveCSS('box-shadow', 'none');
+      const panel = page.locator('.app-page article, .app-page .page-faq').first();
+      if (path === '' || path === '/enhanced-debate/configuration') {
+        await expect(panel).toHaveCount(0);
+      } else {
+        await expect(panel).toHaveCSS('border-radius', '8px');
+        await expect(panel).toHaveCSS('border-top-width', '1px');
+        await expect(panel).toHaveCSS('box-shadow', 'none');
+      }
       if (!['/about', '/contact'].includes(path)) {
         await expect(page.locator('.page-button, button[type="submit"]').first()).toHaveCSS('background-color', 'rgb(38, 62, 100)');
         await expect(page.locator('.page-button, button[type="submit"]').first()).toHaveCSS('border-radius', '6px');

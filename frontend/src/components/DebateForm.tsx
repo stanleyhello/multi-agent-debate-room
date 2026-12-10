@@ -8,6 +8,7 @@ type DebateFormProps = {
   onStart: () => void;
   running: boolean;
   submitLabel?: string;
+  collapsiblePrompts?: boolean;
 };
 
 const modelFields: { field: keyof DebateConfiguration; id: string; label: string }[] = [
@@ -22,8 +23,20 @@ const promptFields: { field: keyof DebateConfiguration; id: string; label: strin
   { field: 'customJudgePrompt', id: 'customPromptJudge', label: 'Judge Prompt', placeholder: 'Defaults to impartial judge prompt...' },
 ];
 
-export default function DebateForm({ configuration, onChange, onStart, running, submitLabel = 'Start debate' }: DebateFormProps) {
+export default function DebateForm({
+  configuration, onChange, onStart, running, submitLabel = 'Start debate', collapsiblePrompts = false,
+}: DebateFormProps) {
   const update = (field: keyof DebateConfiguration, value: string) => onChange({ ...configuration, [field]: value });
+  const prompts = (
+    <div className="debate-prompts">
+      {promptFields.map(({ field, id, label, placeholder }) => (
+        <label key={field} htmlFor={id}>{label}
+          <textarea id={id} value={configuration[field]} onChange={event => update(field, event.target.value)}
+            placeholder={placeholder} rows={6} disabled={running} />
+        </label>
+      ))}
+    </div>
+  );
 
   return (
     <form onSubmit={event => { event.preventDefault(); onStart(); }}>
@@ -62,14 +75,12 @@ export default function DebateForm({ configuration, onChange, onStart, running, 
         ))}
       </div>
 
-      <div className="debate-prompts">
-        {promptFields.map(({ field, id, label, placeholder }) => (
-          <label key={field} htmlFor={id}>{label}
-            <textarea id={id} value={configuration[field]} onChange={event => update(field, event.target.value)}
-              placeholder={placeholder} rows={6} disabled={running} />
-          </label>
-        ))}
-      </div>
+      {collapsiblePrompts ? (
+        <details className="debate-prompt-settings">
+          <summary>Custom prompts</summary>
+          {prompts}
+        </details>
+      ) : prompts}
 
       <div className="debate-submit">
         <button type="submit" disabled={running || !configuration.question.trim()}>

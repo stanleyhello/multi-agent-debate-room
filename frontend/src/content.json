@@ -171,9 +171,7 @@
   "enhancedDebate": {
     "configuration": {
       "title": "Debate Configuration",
-      "description": "Choose a question, models, prompts, and debate settings. Start Debate opens the live room and sends one request to the existing debate API.",
-      "noticeTitle": "A three-step debate workflow",
-      "notice": "Configure the debate, watch the advocates and judge respond, then analyze the completed transcript. Starting another debate replaces the previous run. Refreshing or leaving this workflow resets its state and cancels any active browser request."
+      "description": "Two agents argue opposite sides of your question. See who wins."
     },
     "room": {
       "title": "Debate Room",
