@@ -2,11 +2,23 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useSavedRunLink } from './useSavedRunLink';
+import BenchmarkGuide from './BenchmarkGuide';
+import { BenchmarkModeLabel, BenchmarkModeSelect } from './BenchmarkModeIcon';
 import { forecastingToken, saveForecastingSession } from './forecastingSession';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const number = (value, digits = 3) => value == null ? '—' : Number(value).toFixed(digits);
 const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
+const forecastModes = [
+  { value: 'single', label: 'Single agent', icon: 'forecast-single',
+    description: 'One agent gives a probability and explains its forecast. That probability is scored directly.' },
+  { value: 'average', label: 'Average', icon: 'average',
+    description: 'Agents use the same model and settings to forecast independently. The final probability is the average of their forecasts.' },
+  { value: 'revision_average', label: 'Revision + Average', icon: 'revision-average',
+    description: 'Agents forecast independently, then review each other’s probabilities and explanations and revise once. The revised probabilities are averaged.' },
+];
+const archivedModeAliases = { ensemble: 'average', single_improved: 'single' };
+const modeIcon = engine => forecastModes.find(mode => mode.value === (archivedModeAliases[engine] ?? engine))?.icon;
 const archivedModeLabels = {
   single_improved: 'Single agent · revised prompt',
   independent_decomposition: 'Independent decomposition',
@@ -126,25 +138,36 @@ export default function Forecasting() {
     });
   }
   const runs = overview.runs.filter(r => r.dataset === 'futuresearch-ai/BTF-3');
+  const runModeIcon = modeIcon(run?.configuration.engine);
   const requiresSignIn = overview.paid_sign_in_required && !forecastingToken();
   const paidAvailable = overview.live_execution_enabled && dataset?.provider_configured;
   const canStart = paidAvailable && !requiresSignIn;
 
   return <section aria-label="Forecasting evaluation">
     <h2 className="evaluation-title">Forecasting</h2>
-    <p>BTF-3 · Brier score (lower is better).</p>
+    <p>Compare forecasts on BTF-3’s real-world yes/no questions. Agents use the supplied context to estimate the chance of Yes.
+      The Brier score averages squared error against actual outcomes. Lower is better.</p>
+    <BenchmarkGuide modes={forecastModes}>
+      <p><strong>Fictional question</strong></p>
+      <p>Will Riverton’s city council approve its transit budget by July 31?</p>
+      <p>On June 30, estimate the chance that the council formally adopts the budget by July 31.
+        If the vote passes, a 70% forecast earns a Brier score of <strong>0.09</strong>.</p>
+    </BenchmarkGuide>
     {error && <p role="alert" className="error">{error}</p>}
     <p>{dataset?.ready ? `${dataset.question_count.toLocaleString()} binary questions loaded. Uses the supplied historical background; no browsing.`
       : dataset ? 'BTF-3 is not loaded on this backend.' : 'Loading questions…'}</p>
     <form onSubmit={prepare}>
       <div className="evaluation-controls">
-        <label>Evaluation format<select value={engine} disabled={busy} onChange={e => {
-          setEngine(e.target.value);
-          if (e.target.value === 'revision_average' && Number(agentCount) < 2) setAgentCount(2);
-        }}>
-          <option value="single">Single agent</option><option value="average">Average</option>
-          <option value="revision_average">Revision + Average</option>
-        </select></label>
+        <label>Evaluation format
+          <BenchmarkModeSelect icon={modeIcon(engine)}>
+            <select value={engine} disabled={busy} onChange={e => {
+              setEngine(e.target.value);
+              if (e.target.value === 'revision_average' && Number(agentCount) < 2) setAgentCount(2);
+            }}>
+              {forecastModes.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </BenchmarkModeSelect>
+        </label>
         {multipleAgents && <label>Number of agents<input type="number" min={engine === 'revision_average' ? 2 : 1} max="20" step="1" required
           value={agentCount} disabled={busy} onChange={e => setAgentCount(e.target.value)} /></label>}
         <label>Model<select aria-label="Model" value={model} disabled={busy} onChange={e => changeModel(e.target.value)}>
@@ -163,8 +186,8 @@ export default function Forecasting() {
           disabled={busy} onChange={e => setSeed(e.target.value)} /></label></>}
       </div>
       <p className="hint">{sampleHash ? 'Reuses the exact saved questions.' : 'The same count and seed reuse the same questions.'}</p>
-      {engine === 'average' && <p className="hint">Agents use the same model and settings and answer independently. The final probability is their arithmetic mean. All agents must return valid forecasts.</p>}
-      {engine === 'revision_average' && <p className="hint">Agents answer independently, then each sees every other agent’s initial probability and explanation and revises once. The final probability is the mean of their revised forecasts. All initial and revised forecasts must be valid.</p>}
+      {engine === 'average' && <p className="hint">Each agent’s forecast must be valid.</p>}
+      {engine === 'revision_average' && <p className="hint">All initial and revised forecasts must be valid.</p>}
       <details><summary>Model settings</summary><div className="evaluation-controls">
         {supportsTemperature ? <label>Temperature<input type="number" min="0" max="2" step="0.1" required value={temperature} disabled={busy} onChange={e => setTemperature(e.target.value)} /></label>
           : <span className="eval-hint">Temperature: provider default (not configurable for this model).</span>}
@@ -177,14 +200,18 @@ export default function Forecasting() {
       <p className="hint">Preview {questionCount} questions before starting {callCount} paid model calls.</p>
     </form>
     <div className="saved-runs">
-      <label>Saved runs<select value={run?.id || ''} disabled={busy} onChange={e => act(() => openRun(e.target.value))}>
-        <option value="">Select a run</option>
-        {runs.map(r => <option key={r.id} value={r.id}>{modeLabel(r.configuration)} · {r.configuration.model.replace('openrouter/', '')} · {r.configuration.reasoning_effort || 'no effort setting'} · {r.question_count} questions · {runStatus(r)} · {r.id.slice(0, 8)}</option>)}
-      </select></label>
+      <label>Saved runs
+        <BenchmarkModeSelect icon={runs.some(saved => saved.id === run?.id) ? runModeIcon : undefined}>
+          <select value={run?.id || ''} disabled={busy} onChange={e => act(() => openRun(e.target.value))}>
+            <option value="">Select a run</option>
+            {runs.map(r => <option key={r.id} value={r.id}>{modeLabel(r.configuration)} · {r.configuration.model.replace('openrouter/', '')} · {r.configuration.reasoning_effort || 'no effort setting'} · {r.question_count} questions · {runStatus(r)} · {r.id.slice(0, 8)}</option>)}
+          </select>
+        </BenchmarkModeSelect>
+      </label>
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Refresh</button>
     </div>
     {run && <article id="saved-run">
-      <p className="status">{runStatus(run)} · {modeLabel(run.configuration)} · {run.question_count} questions · {run.configuration.model.replace('openrouter/', '')}</p>
+      <p className="status">{runStatus(run)} · <BenchmarkModeLabel icon={runModeIcon}>{modeLabel(run.configuration)}</BenchmarkModeLabel> · {run.question_count} questions · {run.configuration.model.replace('openrouter/', '')}</p>
       <p className="hint">{run.configuration.reasoning_effort || 'No'} reasoning effort · {run.configuration.max_tokens} max output tokens{run.provider_routing && ` · ${run.provider_routing.order.join(', ')} · fallback disabled`}</p>
       <p><strong>Brier: {number(run.summary.mean_brier_completed)}</strong> · Completed: {percent(run.summary.completion_rate)} · Invalid: {run.summary.invalid_count} · Calls: {run.summary.model_call_attempts} · Known cost: ${number(run.summary.known_cost_usd, 4)}{run.summary.cost_missing_calls > 0 && ` (${run.summary.cost_missing_calls} calls missing cost)`}</p>
       <p className="hint">A constant 50% forecast scores 0.250. Scores above cover valid completed answers only.</p>

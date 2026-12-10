@@ -16,6 +16,73 @@ Change:  Add Playwright elements for 50-50 Questions Test evaluation page
 
 import { test, expect } from '@playwright/test';
 
+test('MMLU explains all formats and previews a question before the dataset is loaded', async ({ page }) => {
+  test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked evaluation only.');
+  const model = 'openrouter/qwen/qwen3.7-flash';
+  const debateSettings = {
+    rounds: 2, first_speaker: 'Agent A', argument_word_limit: null,
+    agent_a_model: model, agent_b_model: model, judge_model: model,
+    custom_agent_a_prompt: 'Choose the best answer.',
+    custom_agent_b_prompt: 'Explain your choice.',
+    custom_judge_prompt: 'Determine the correct answer.',
+  };
+  const postRequests = [];
+  await page.route('**/evaluations**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST') postRequests.push(path);
+    if (path.endsWith('/dataset')) return route.fulfill({ json: { ready: false } });
+    if (path.endsWith('/debate-config')) return route.fulfill({ json: debateSettings });
+    return route.fulfill({ json: [] });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/mmlu-evaluation');
+  await expect(page.getByRole('button', { name: 'Import MMLU-Pro' })).toBeEnabled();
+  const guide = page.getByRole('region', { name: 'Evaluation modes' });
+  const format = page.getByLabel('Evaluation format');
+  const modes = ['Single agent', 'Debate', 'Convergence', 'Collaborative Convergence', 'Voting'];
+  await expect(format.locator('option')).toHaveText(modes);
+  const formatIcon = format.locator('xpath=ancestor::label').locator('.benchmark-mode-icon');
+  await expect(formatIcon).toHaveAttribute('data-mode-icon', 'mmlu-single');
+  await expect(formatIcon).toHaveCSS('width', '22px');
+  await expect(guide.getByRole('listitem')).toHaveCount(modes.length);
+  for (const mode of modes) {
+    const item = guide.getByRole('listitem').filter({ has: page.getByText(mode, { exact: true }) });
+    const icon = item.locator('.benchmark-mode-icon');
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+    await expect(icon).toHaveCSS('width', '36px');
+    await expect(icon).toHaveCSS('height', '36px');
+  }
+  await expect(guide.getByRole('listitem').filter({ has: page.getByText('Voting', { exact: true }) })
+    .locator('.benchmark-mode-icon circle')).toHaveCount(5);
+
+  const toggle = page.locator('summary').filter({ hasText: /^Example question$/ });
+  const example = page.getByText(/Two fair six-sided dice/);
+  await expect(toggle).toHaveCount(1);
+  await expect(example).toBeHidden();
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(example).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.keyboard.press('Space');
+  await expect(example).toBeHidden();
+  expect(postRequests).toEqual([]);
+
+  const settings = format.locator('xpath=ancestor::form');
+  const judgeModel = settings.getByRole('combobox', { name: 'Judge Model' });
+  const debateHelp = settings.getByText(/must select a different answer/);
+  await format.selectOption('collaborative_convergence');
+  await expect(formatIcon).toHaveAttribute('data-mode-icon', 'collaborative-convergence');
+  await expect(settings.getByText(/Up to 4 model calls per question before retries/)).toBeVisible();
+  await expect(debateHelp).toHaveCount(0);
+  await expect(judgeModel).toHaveCount(0);
+  await format.selectOption('debate');
+  await expect(formatIcon).toHaveAttribute('data-mode-icon', 'debate');
+  await expect(debateHelp).toBeVisible();
+  await expect(judgeModel).toBeVisible();
+});
+
 test('voting configures independent agents and displays saved votes and ties', async ({ page }) => {
   test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked evaluation only.');
   let saved = null;
@@ -57,7 +124,10 @@ test('voting configures independent agents and displays saved votes and ties', a
   await expect(page.getByText('Independent solution. Final answer: A', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole('link', { name: 'MMLU', exact: true }).click();
-  await page.getByLabel('Saved evaluations').selectOption('f'.repeat(32));
+  const savedEvaluations = page.getByLabel('Saved evaluations');
+  await savedEvaluations.selectOption('f'.repeat(32));
+  await expect(savedEvaluations.locator('xpath=ancestor::label').locator('[data-mode-icon="voting"]')).toBeVisible();
+  await expect(page.locator('#saved-run [data-mode-icon="voting"]')).toBeVisible();
   await expect(page.getByText(/4 voting agents · Seeded random tie-breaker/)).toBeVisible();
 });
 

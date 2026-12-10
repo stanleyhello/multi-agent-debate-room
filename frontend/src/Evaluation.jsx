@@ -5,11 +5,63 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useSavedRunLink } from './useSavedRunLink';
 import DebateControls from './DebateControls';
+import BenchmarkGuide from './BenchmarkGuide';
+import { BenchmarkModeLabel, BenchmarkModeSelect } from './BenchmarkModeIcon';
 
 const apiUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const percent = value => value == null ? '—' : `${(value * 100).toFixed(1)}%`;
 const isMultiAgent = mode => mode === 'debate' || mode === 'convergence' || mode === 'collaborative_convergence';
 const hasComparison = mode => isMultiAgent(mode) || mode === 'voting';
+
+const evaluationModes = [
+  {
+    value: 'single',
+    label: 'Single agent',
+    icon: 'mmlu-single',
+    startLabel: 'Start single-agent test',
+    description: 'One agent works through each question on its own. Its chosen option is the final answer.',
+  },
+  {
+    value: 'debate',
+    label: 'Debate',
+    icon: 'debate',
+    startLabel: 'Start debate evaluation',
+    description: 'Two agents defend different answers. A judge reviews their arguments and can pick any original option.',
+  },
+  {
+    value: 'convergence',
+    label: 'Convergence',
+    icon: 'convergence',
+    startLabel: 'Start convergence evaluation',
+    description: 'Two agents answer independently. If they agree, that answer stands. If they disagree, they debate and a judge decides.',
+  },
+  {
+    value: 'collaborative_convergence',
+    label: 'Collaborative Convergence',
+    icon: 'collaborative-convergence',
+    startLabel: 'Start collaboration test',
+    description: 'Two agents answer independently and can revise their choices during discussion. If the rounds end without agreement, Agent A’s final answer stands.',
+  },
+  {
+    value: 'voting',
+    label: 'Voting',
+    icon: 'voting',
+    startLabel: 'Start voting evaluation',
+    description: 'Several agents using the same model answer independently. The option with the most valid votes wins, with a tiebreaker when needed.',
+  },
+];
+const findEvaluationMode = value => evaluationModes.find(mode => mode.value === value);
+const exampleChoices = ['1/36', '1/18', '1/12', '1/11', '1/9', '5/36', '1/6', '2/11', '1/4', '5/11'];
+
+function savedRunFormat(run, unscored) {
+  const { mode, configuration } = run;
+  if (run.judge_prompt_variant) return `Judge trial: ${run.judge_prompt_variant}`;
+  if (mode === 'voting') return `Voting · ${configuration.agent_count} agents`;
+  if (unscored && (mode === 'collaborative_convergence' || !isMultiAgent(mode))) return configuration.model;
+
+  const format = findEvaluationMode(mode ?? 'single');
+  return format?.value === 'single' ? `${format.label} · ${configuration.model}` : format?.label ?? configuration.model;
+}
 
 async function evaluationRequest(base, path, body) {
   const response = await fetch(`${apiUrl}${base}${path}`, body === undefined ? {} : {
@@ -54,7 +106,13 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
   const { linkedRunId, updateRunLink } = useSavedRunLink(run?.id, !unscored);
   const multiAgent = isMultiAgent(evaluationMode);
   const settingsReady = debate && settingsMode === evaluationMode;
-  const resultFormat = run?.mode === 'voting' ? 'Voting' : run?.mode === 'convergence' ? 'Convergence' : 'Debate';
+  const maxCallsPerQuestion = 2 * (debate?.rounds ?? 0) + (evaluationMode === 'collaborative_convergence' ? 0 : 1);
+  const currentMode = findEvaluationMode(evaluationMode);
+  const savedMode = run && findEvaluationMode(run.mode ?? 'single');
+  const currentModeIcon = unscored ? undefined : currentMode.icon;
+  const savedModeIcon = unscored || run?.judge_prompt_variant ? undefined : savedMode?.icon;
+  const baselineIcon = unscored ? undefined : findEvaluationMode('single').icon;
+  const resultFormat = unscored && run?.mode === 'collaborative_convergence' ? 'Debate' : savedMode?.label ?? 'Debate';
   const subjects = unscored && sourceRun
     ? Object.keys(runs.find(saved => saved.id === sourceRun)?.summary.subjects || {})
     : dataset?.subjects || [];
@@ -154,8 +212,16 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
     <h2 className="evaluation-title">{unscored ? '50/50 Evaluation' : 'MMLU Evaluation'}</h2>
     {unscored ? <p>Compare single-agent, debate, convergence, and independent voting on the same generated questions.
       Positions A and B are choices, not correct answers. Report selections and agreement, not accuracy.</p> :
-    <p>Compare single-agent, debate, convergence, and independent voting on the same saved questions.
-      Zero-shot, with no solved examples. Answer keys stay out of model prompts.</p>}
+    <>
+      <p>Compare how one agent and groups answer the same MMLU-Pro multiple-choice questions. Score by accuracy.</p>
+      <BenchmarkGuide modes={evaluationModes}>
+        <p><strong>Illustrative question</strong></p>
+        <p>Two fair six-sided dice are rolled. Given that at least one die shows a 4, what is the probability that the sum is 8?</p>
+        <ol className="benchmark-example-choices" type="A">
+          {exampleChoices.map(choice => <li key={choice}>{choice}</li>)}
+        </ol>
+      </BenchmarkGuide>
+    </>}
     <article>
       <h2>Question set</h2>
       {unscored ? questionSource?.(busy) : dataset?.ready ? <>
@@ -170,13 +236,14 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
       </>}
     </article>
     <form onSubmit={start}>
-      <label>Evaluation format<select aria-label="Evaluation format" value={evaluationMode} disabled={busy}
-        onChange={e => setEvaluationMode(e.target.value)}>
-        <option value="single">Single agent</option><option value="debate">Debate</option>
-        <option value="convergence">Convergence</option>
-        <option value="collaborative_convergence">Collaborative Convergence</option>
-        <option value="voting">Voting</option>
-      </select></label>
+      <label>Evaluation format
+        <BenchmarkModeSelect icon={currentModeIcon}>
+          <select aria-label="Evaluation format" value={evaluationMode} disabled={busy}
+            onChange={e => setEvaluationMode(e.target.value)}>
+            {evaluationModes.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </select>
+        </BenchmarkModeSelect>
+      </label>
       <label>Question sample<select aria-label="Question sample" value={sourceRun} disabled={busy}
         onChange={e => {
           const id = e.target.value;
@@ -242,20 +309,19 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         {' '}{Number(count) * Number(agentCount)} model calls before retries. Agents run one at a time per question,
         with up to {concurrency} questions running at once. At temperature 0, agents may produce identical answers.</p>}
       {multiAgent && <>
-        <p className="hint">Independent openings use the exact single-agent {unscored ? 'assessment' : 'solving'} instructions: debate A,
-          and both convergence agents. Custom role prompts apply to the other turns. All roles share
-          answer-format instructions and parsing; disagreement and locked-answer rules are additional protocol checks.</p>
-        {evaluationMode === 'collaborative_convergence' && (
-          <p className="hint">
-            Agents deliver independent initial answers in Round 1. In subsequent rounds,
-            they engage in interactive back-and-forth discussion until reaching a shared consensus solution.
-          </p>
-        )}
-        {evaluationMode === 'convergence' ? <p>A and B choose independently from the same question and options.
+        {evaluationMode !== 'collaborative_convergence' && <p className="hint">
+          Independent openings use the single-agent {unscored ? 'assessment' : 'solving'} instructions.
+          Custom role prompts apply to the other turns. All roles share answer-format instructions and parsing.
+        </p>}
+        {evaluationMode === 'collaborative_convergence' && <p className="hint">
+          Agents start independently and can revise their answers after discussion.
+          If they reach the round limit without agreeing, Agent A’s final choice is used.
+        </p>}
+        {evaluationMode === 'convergence' && <p>A and B choose independently from the same question and options.
           Neither sees the other’s initial answer. If they agree, that is the final answer and the judge is skipped.
-          If they disagree, their openings become round 1 of the debate; the remaining rounds and judge work as usual.</p>
-          : <p>A selects first. B sees only A’s letter and must select a different answer. Both defend their
-            selections; the judge can choose any original option. Round 1 contains the opening selections.</p>}
+          If they disagree, their openings become round 1 of the debate; the remaining rounds and judge work as usual.</p>}
+        {evaluationMode === 'debate' && <p>A selects first. B sees only A’s letter and must select a different answer. Both defend their
+          selections; the judge can choose any original option. Round 1 contains the opening selections.</p>}
         {settingsReady ? (
           <DebateControls
             value={debate}
@@ -271,8 +337,9 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         )}
 
         {settingsReady && <p className="hint">{evaluationMode === 'convergence'
-          ? `2 model calls when agents agree; ${2 * Number(debate.rounds) + 1} when they disagree, before retries. Up to ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`
-          : `${2 * Number(debate.rounds) + 1} model calls per question before retries; ${count * (2 * Number(debate.rounds) + 1)} calls for this sample.`} Output limit includes reasoning and
+          ? `2 model calls when agents agree; ${maxCallsPerQuestion} when they disagree, before retries.`
+          : `${evaluationMode === 'collaborative_convergence' ? 'Up to ' : ''}${maxCallsPerQuestion} model calls per question before retries.`}
+          {' '}Up to {count * maxCallsPerQuestion} calls for this sample. Output limit includes reasoning and
           applies to each call. There is no word limit. Transcript history counts as input, separately from
           the output limit. At most {concurrency} debates run at once.</p>}
       </>}
@@ -281,15 +348,7 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         Starting a run uses your provider’s API credits.</p>
       <div className="evaluation-actions">
         <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit">
-          {evaluationMode === 'voting'
-            ? 'Start voting evaluation'
-            : evaluationMode === 'convergence'
-              ? 'Start convergence evaluation'
-              : evaluationMode === 'collaborative_convergence'
-                ? 'Start collaboration test'
-                : evaluationMode === 'debate'
-                  ? 'Start debate evaluation'
-                  : 'Start single-agent test'}
+          <BenchmarkModeLabel icon={currentModeIcon}>{currentMode.startLabel}</BenchmarkModeLabel>
         </button>
         <button disabled={busy || generating || (!dataset?.ready && !sourceRun) || (multiAgent && !settingsReady)} type="submit" name="action" value="prepare">
           Prepare sample without running
@@ -299,13 +358,17 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
     {error && <p role="alert" className="error">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <div className="saved-runs">
-      <label>Saved evaluations<select aria-label="Saved evaluations" value={run?.id || ''} disabled={busy}
-        onChange={e => e.target.value && act(() => openRun(e.target.value))}>
-        <option value="">Choose a saved run</option>
-        {runs.map(r => <option key={r.id} value={r.id}>
-          {new Date(r.created_at).toLocaleString()} · {r.judge_prompt_variant ? `Judge trial: ${r.judge_prompt_variant}` : r.mode === 'voting' ? `Voting · ${r.configuration.agent_count} agents` : r.mode === 'convergence' ? 'Convergence' : r.mode === 'debate' ? 'Debate' : r.configuration.model} · {r.summary.total} questions · {r.status}
-        </option>)}
-      </select></label>
+      <label>Saved evaluations
+        <BenchmarkModeSelect icon={runs.some(saved => saved.id === run?.id) ? savedModeIcon : undefined}>
+          <select aria-label="Saved evaluations" value={run?.id || ''} disabled={busy}
+            onChange={e => e.target.value && act(() => openRun(e.target.value))}>
+            <option value="">Choose a saved run</option>
+            {runs.map(r => <option key={r.id} value={r.id}>
+              {new Date(r.created_at).toLocaleString()} · {savedRunFormat(r, unscored)} · {r.summary.total} questions · {r.status}
+            </option>)}
+          </select>
+        </BenchmarkModeSelect>
+      </label>
       <button type="button" disabled={busy} onClick={() => act(refresh)}>Refresh saved runs</button>
     </div>
     {run && <article id={unscored ? undefined : "saved-run"} className="evaluation-results">
@@ -346,14 +409,27 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
       {run.mode === 'voting' && <p>{run.configuration.agent_count} voting agents · Seeded random tie-breaker
         {' '}· Ties: {run.summary.tie_count ?? 0} · Invalid votes: {run.summary.invalid_votes ?? 0}</p>}
       {run.sample_id && <p className="hint">Fixed sample: <code>{run.sample_id}</code></p>}
-      <p className="hint">{isMultiAgent(run.mode) ? `${resultFormat}: ${run.configuration.debate.rounds} rounds · A: ${run.configuration.debate.agent_a_model} · B: ${run.configuration.debate.agent_b_model} · Judge: ${run.configuration.debate.judge_model}` : `Model: ${run.configuration.model}`} · Seed: {run.configuration.seed}
+      <p className="hint">{isMultiAgent(run.mode) ? <>
+        <BenchmarkModeLabel icon={savedModeIcon}>{resultFormat}</BenchmarkModeLabel>
+        {': '}{run.configuration.debate.rounds} rounds · A: {run.configuration.debate.agent_a_model}
+        {' · '}B: {run.configuration.debate.agent_b_model}
+        {(unscored || run.mode !== 'collaborative_convergence') && <> · Judge: {run.configuration.debate.judge_model}</>}
+      </> : <>
+        {savedModeIcon && <><BenchmarkModeLabel icon={savedModeIcon}>{savedMode.label}</BenchmarkModeLabel>{' · '}</>}
+        Model: {run.configuration.model}
+      </>} · Seed: {run.configuration.seed}
         · Batch size: {run.configuration.concurrency ?? 1} · Answer format: {run.configuration.output_format ?? 'text'}
         {' '}· Prompt: {run.prompt_version} · {run.shots ?? 0}-shot</p>
       {run.shared_prompt_version && <p className="hint">Shared instructions: {run.shared_prompt_version}
         {' '}· Parser: {run.answer_parser_version}</p>}
       {run.error && <p className="error">{run.error}</p>}
       {comparison && <section aria-label="Baseline comparison" className="comparison">
-        <h2>Single agent vs {resultFormat.toLowerCase()} {comparison.provisional && '· provisional'}</h2>
+        <h2>
+          <BenchmarkModeLabel icon={baselineIcon}>Single agent</BenchmarkModeLabel>
+          {' vs '}
+          <BenchmarkModeLabel icon={savedModeIcon}>{resultFormat.toLowerCase()}</BenchmarkModeLabel>
+          {comparison.provisional && ' · provisional'}
+        </h2>
         <p>Same {comparison.total} questions · baseline {comparison.baseline_run_id.slice(0, 8)}</p>
         {unscored ? <>
           <p><strong>Selection agreement: {percent(comparison.agreement_rate)}</strong>
@@ -362,8 +438,10 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
             {' '}· {comparison.pending} unfinished or request errors</p>
         </> : <>
         <div className="comparison-stats">
-          <p>Single agent<br /><strong>{percent(comparison.baseline_accuracy)}</strong></p>
-          <p>{resultFormat}<br /><strong>{percent(comparison.debate_accuracy)}</strong></p>
+          <p><BenchmarkModeLabel icon={baselineIcon}>Single agent</BenchmarkModeLabel><br />
+            <strong>{percent(comparison.baseline_accuracy)}</strong></p>
+          <p><BenchmarkModeLabel icon={savedModeIcon}>{resultFormat}</BenchmarkModeLabel><br />
+            <strong>{percent(comparison.debate_accuracy)}</strong></p>
           <p>Change<br /><strong>{comparison.accuracy_change >= 0 ? '+' : ''}{(comparison.accuracy_change * 100).toFixed(1)} points</strong></p>
         </div>
         <p>{comparison.improved} wrong → correct · {comparison.regressed} correct → wrong
@@ -379,7 +457,10 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
           {(comparison.baseline_latency_ms / 1000).toFixed(1)}s vs {(comparison.debate_latency_ms / 1000).toFixed(1)}s.</p>
         <div className="table-scroll"><table>
           <caption>Results on the same questions</caption>
-          <thead><tr><th>Question</th><th>Single agent</th><th>{resultFormat}</th><th>Change</th></tr></thead>
+          <thead><tr><th>Question</th>
+            <th><BenchmarkModeLabel icon={baselineIcon}>Single agent</BenchmarkModeLabel></th>
+            <th><BenchmarkModeLabel icon={savedModeIcon}>{resultFormat}</BenchmarkModeLabel></th>
+            <th>Change</th></tr></thead>
           <tbody>{comparison.rows.slice(comparisonPage * 25, (comparisonPage + 1) * 25).map(row =>
             <tr key={row.question_id}><td>{row.question_id}</td>
               <td>{row.baseline_answer || '—'} {!unscored && (row.baseline_correct ? '✓' : '✗')}</td>
@@ -454,7 +535,10 @@ export default function Evaluation({ models, unscored = false, questionSet = nul
         {comparison && (() => {
           const row = comparison.rows.find(row => row.question_id === result.question_id);
           return row && <><p>Baseline: {row.baseline_answer || '—'} · {row.outcome.replaceAll('_', ' ')}</p>
-            <details><summary>Single-agent response</summary><p className="contribution">{row.baseline_response || '(No visible response)'}</p></details></>;
+            <details>
+              <summary><BenchmarkModeLabel icon={baselineIcon}>Single-agent response</BenchmarkModeLabel></summary>
+              <p className="contribution">{row.baseline_response || '(No visible response)'}</p>
+            </details></>;
         })()}
         {result.turns?.length ? <>
           <p>A selected {result.agent_a_answer || '—'} · B selected {result.agent_b_answer || '—'}</p>
