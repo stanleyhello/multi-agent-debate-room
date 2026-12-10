@@ -42,3 +42,80 @@
 .mmlu-page .debate-turn { padding: 12px 0; border-top: 1px solid #dce0e4; }
 .mmlu-page .debate-turn h3 { font-size: .85rem; overflow-wrap: anywhere; }
 @media (max-width:480px) { .mmlu-page { padding-inline: 12px; } .mmlu-page article { padding: 12px; } }
+
+.mmlu-page .benchmark-guide {
+  margin: 18px 0;
+}
+
+.mmlu-page .benchmark-modes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 10px 16px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.mmlu-page .benchmark-modes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 42px;
+  font-size: .875rem;
+}
+
+.mmlu-page .benchmark-mode-icon {
+  flex: none;
+}
+
+.mmlu-page .benchmark-modes p {
+  margin: 0;
+  color: #495565;
+  line-height: 1.35;
+}
+
+.mmlu-page .benchmark-example {
+  margin-top: 12px;
+  padding: 10px 0;
+}
+
+.mmlu-page .benchmark-example-content {
+  margin-top: 8px;
+  font-size: .875rem;
+}
+
+.mmlu-page .benchmark-example-content p {
+  margin: 0 0 6px;
+}
+
+.mmlu-page .benchmark-example-choices {
+  columns: 2 7rem;
+  max-width: 22rem;
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.mmlu-page .benchmark-mode-label {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.mmlu-page .benchmark-mode-select {
+  position: relative;
+  display: block;
+}
+
+.mmlu-page .benchmark-mode-select > .benchmark-mode-icon {
+  position: absolute;
+  inset-inline-start: 10px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.mmlu-page .benchmark-mode-select > .benchmark-mode-icon + select {
+  padding-inline-start: 40px;
+}

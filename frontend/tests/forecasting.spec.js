@@ -9,6 +9,54 @@ const run = { id: 'b'.repeat(32), configuration: { engine: 'single', model }, st
   results: [{ item_id: 'q1', question: 'Will the event happen?', background: 'Historical background.',
     resolution_criteria: 'Yes if the event happens.', forecast_date: '2026-05-18', probability: null, outcome: null, brier: null, status: 'pending' }], attempts: [] };
 
+test('forecasting explains all formats and previews a Brier score example', async ({ page }) => {
+  test.skip(Boolean(process.env.FRONTEND_URL), 'Local mocked forecasting only.');
+  const postRequests = [];
+  await page.route(/\/forecasting(?:\/|$)/, async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST') postRequests.push(path);
+    return route.fulfill({ json: path.endsWith('/dataset')
+      ? { ready: false } : { runs: [], live_execution_enabled: false } });
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/forecasting-evaluation');
+  await expect(page.getByText('BTF-3 is not loaded on this backend.')).toBeVisible();
+  const guide = page.getByRole('region', { name: 'Evaluation modes' });
+  const format = page.getByLabel('Evaluation format');
+  const modes = ['Single agent', 'Average', 'Revision + Average'];
+  await expect(format.locator('option')).toHaveText(modes);
+  const formatIcon = format.locator('xpath=ancestor::label').locator('.benchmark-mode-icon');
+  await expect(formatIcon).toHaveAttribute('data-mode-icon', 'forecast-single');
+  await expect(formatIcon).toHaveCSS('width', '22px');
+  await format.selectOption('average');
+  await expect(formatIcon).toHaveAttribute('data-mode-icon', 'average');
+  await format.selectOption('revision_average');
+  await expect(formatIcon).toHaveAttribute('data-mode-icon', 'revision-average');
+  await expect(guide.getByRole('listitem')).toHaveCount(modes.length);
+  for (const mode of modes) {
+    const item = guide.getByRole('listitem').filter({ has: page.getByText(mode, { exact: true }) });
+    const icon = item.locator('.benchmark-mode-icon');
+    await expect(icon).toHaveAttribute('aria-hidden', 'true');
+    await expect(icon).toHaveCSS('width', '36px');
+    await expect(icon).toHaveCSS('height', '36px');
+  }
+
+  const toggle = page.locator('summary').filter({ hasText: /^Example question$/ });
+  const example = page.getByText('Will Riverton’s city council approve its transit budget by July 31?', { exact: true });
+  await expect(toggle).toHaveCount(1);
+  await expect(example).toBeHidden();
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(example).toBeVisible();
+  await expect(toggle.locator('..').getByText(/0\.09/)).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.keyboard.press('Space');
+  await expect(example).toBeHidden();
+  expect(postRequests).toEqual([]);
+});
+
 test('minimal page loads BTF-3 with pilot defaults and no old demo or import UI', async ({ page }) => {
   await page.route(/\/forecasting(?:\/|$)/, route => route.fulfill({ json:
     route.request().url().endsWith('/dataset') ? dataset : { runs: [], live_execution_enabled: true } }));
@@ -182,8 +230,12 @@ test('Average displays the aggregate and individual agent probabilities on reope
     return route.fulfill({ json: path.endsWith('/dataset') ? dataset : path.includes('/runs/') ? completed : { runs: [completed], live_execution_enabled: true } });
   });
   await page.goto('/forecasting-evaluation');
-  await page.getByLabel('Saved runs').selectOption(run.id);
-  await expect(page.locator('.status')).toContainText('Average · 2 agents');
+  const savedRuns = page.getByLabel('Saved runs');
+  await savedRuns.selectOption(run.id);
+  await expect(savedRuns.locator('xpath=ancestor::label').locator('[data-mode-icon="average"]')).toBeVisible();
+  const status = page.locator('#saved-run .status');
+  await expect(status.locator('[data-mode-icon="average"]')).toBeVisible();
+  await expect(status).toContainText('Average · 2 agents');
   await expect(page.getByRole('cell', { name: '40.0%', exact: true })).toBeVisible();
   await page.getByText('Will the event happen?', { exact: true }).click();
   await expect(page.getByText('Agent 1: 10.0%', { exact: false })).toBeVisible();
