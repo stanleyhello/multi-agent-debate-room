@@ -70,6 +70,14 @@ body {
   margin-top: 32px;
 }
 
+.app-page .debate-setup-heading + form {
+  margin-top: 16px;
+}
+
+.app-page .debate-setup-heading > p {
+  margin: 0;
+}
+
 .app-page label:not(.MuiInputLabel-root) {
   display: block;
   font-size: .9rem;
@@ -113,6 +121,19 @@ body {
   flex-direction: column;
   gap: .75rem;
   margin-top: .75rem;
+}
+
+.app-page .debate-prompt-settings {
+  margin-top: .75rem;
+}
+
+.app-page .debate-prompt-settings > summary {
+  width: fit-content;
+  padding-block: 2px;
+  color: #263e64;
+  font-size: .9rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .app-page .debate-submit {

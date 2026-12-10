@@ -17,22 +17,17 @@ export default function DebateConfiguration() {
 
   return (
     <>
-      <header>
-        <p className="eyebrow">{content.nav.enhancedDebate}</p>
+      <header className="debate-setup-heading">
         <h1>{copy.title}</h1>
         <p>{copy.description}</p>
       </header>
-      <article className="page-callout">
-        <h2>{copy.noticeTitle}</h2>
-        <p>{copy.notice}</p>
-      </article>
       {debate.running && (
         <p role="status">
           A debate is already running. <Link to="/enhanced-debate/room">Return to the live debate.</Link>
         </p>
       )}
       <DebateForm configuration={configuration} onChange={setConfiguration} onStart={startDebate}
-        running={debate.running} submitLabel="Start Debate" />
+        running={debate.running} submitLabel="Start Debate" collapsiblePrompts />
     </>
   );
 }
